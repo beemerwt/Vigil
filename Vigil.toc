@@ -1,0 +1,41 @@
+## Interface: 16001
+## Title: Vigil
+## Notes: Mage, Rogue, and Druid HUD for WoW Forever.
+## Author: Vigil contributors
+## Version: 0.1.0
+## SavedVariables: VigilDB
+## SavedVariablesPerCharacter: VigilCharacterDB
+## OptionalDeps: EllesmereUI, ForeverAuras, Details, LibSharedMedia-3.0, Polestar
+## IconTexture: Interface\Icons\Ability_Druid_CatForm
+## Category: Class
+
+Core.lua
+CooldownModel.lua
+CooldownAura.lua
+CooldownEditor.lua
+CooldownNativeUI.lua
+Libs/LibStub.lua
+Libs/LibCustomGlow-1.0/LibCustomGlow-1.0.lua
+Rogue/Data.lua
+Druid/Forms.lua
+Style.lua
+Rogue/HUD.lua
+Mage/HUD.lua
+Druid/HUD.lua
+Druid/Shift.lua
+Druid/Cues.lua
+Mage/Cues.lua
+Castbar.lua
+Rogue/Poisons.lua
+Rogue/Cooldowns.lua
+Mage/Cooldowns.lua
+Druid/Cooldowns.lua
+Extras.lua
+OptionsUI.lua
+Rogue/Options.lua
+Mage/Options.lua
+Druid/Options.lua
+Minimap.lua
+GamePanel.lua
+GameMenu.lua
+NativeCDM.lua
