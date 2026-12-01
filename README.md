@@ -1,0 +1,36 @@
+# Vigil
+
+Vigil is a movable HUD for Mage, Rogue, and Druid on WoW Forever. It loads no HUD on other classes. RogueHUD provides the foundation; Vigil retains Rogue poisons and cues and Mage cast predictions while adding form-aware Druid resources, cooldowns, cues, and a shift counter.
+
+Place the folder at `Interface/AddOns/Vigil`, then enable Vigil on a supported character. Open settings with `/vigil`, `/vhud`, the minimap button, or **Options > AddOns > Vigil**.
+
+The settings window has searchable controls, live HUD updates, and a preview toggle in its header. Drag its title bar to move it or its lower-right corner to resize it. Window placement, size, and the Vigil Amber or Auto Class accent choice are shared across characters.
+
+By default, each HUD sits 250 pixels below screen center, shows a 20-pixel health bar and a 20-pixel main resource bar, and places the castbar above the HUD. Existing Vigil profiles receive these values once; later edits are preserved.
+
+Vigil Cooldown Settings starts from Blizzard's factory Essential and Utility categories and order. Click an icon to pick it up, or hold and drag it. Releasing over an editable row places it; releasing elsewhere keeps it on the pointer for a later click. Escape or an outside click cancels. The `+` on each Essential and Utility header opens a searchable spell picker with a single-ID input. Dragging from the spellbook also adds a copy. Right-click an icon to choose cooldown or aura tracking; auras can use a separate spell ID, unit, buff/debuff type, and caster filter. Aura tracking uses the configured aura spell ID to identify the aura; Frost Nova, Polymorph, and known class rank families accept their listed ranks. **Caster: mine** uses the game's player filter (including player-controlled sources); **Caster: any** tracks all casters. On clients with restricted aura data, Blizzard's native aura display controls presence and timers. Essential icons form one centered row in editor order at the chosen size and gap, even in combat. The row does not wrap or shrink; it may extend beyond the HUD width. **When absent: Hide** removes an inactive aura without leaving a slot, and the visible row recenters. **Keep dim slot** leaves a dim icon in its editor position and draws the active aura over it. A bar containing only hidden auras keeps its vertical space in the HUD stack. Target, focus, player, and pet aura icons have separate border colors, each black by default. The HUD preview uses sample icons. The second tab shows Blizzard's tracked buffs, bars, and items for context, plus Vigil's Not Displayed row. Cooldown presets are shared by class, while each character chooses its active preset. Blizzard Baseline is read-only; Save from it prompts for a new preset name. Save on a custom preset overwrites that preset, and Cancel discards the draft. The preset menu can copy, rename, delete, or import a legacy cooldown arrangement from a HUD profile. Presets store spell arrangements only, so HUD settings and Blizzard's saved layout are unchanged. Rogue and Druid use known-spell catalogues if game data cannot be read. Hiding Blizzard's cooldown frames is configurable and enabled by default; Vigil restores the prior display setting when disabled or at logout. Existing HUD addons can remain enabled, so their frames may overlap Vigil.
+
+## Profiles
+
+Profiles are separate by class. On a Rogue, paste a `RHUD1:` export code in Vigil's Profiles page to import one RogueHUD profile. On a Mage, paste a `MHUD1:` code to import one MageHUD profile. Import additional profiles one code at a time. Vigil exports `VIG1:<CLASS>:` codes, which can be imported on the matching class. The old addons' saved variables are not modified.
+
+## Mage
+
+To track Frost Nova on the current target, configure an Essential entry as an aura with Frost Nova's aura spell ID, **Unit: target**, and **Aura type: debuff**. Choose **Caster: any** to include Frost Nova applied by another Mage. The aura icon shows a timer when duration data is available and follows its **When absent** setting. A Frost Nova entry configured as a cooldown continues to show the spell cooldown instead.
+
+The enabled-by-default Clearcasting alert turns the mana bar cyan and adds a yellow pixel glow inside the GCD border while the Clearcasting proc is active. The Bars page toggle controls both cues, and the sample HUD preview displays them. Arcane Concentration (11213) grants the proc; Vigil watches the Clearcasting buff (12536) and falls back to the cost of a normally costly damage spell when combat protects aura data.
+
+The separate, enabled-by-default Missile Barrage alert shows two mirrored Arcane Missiles overlays at screen center, 200 pixels to either side. It watches the Missile Barrage buff (400589). When combat protects that aura, it uses the free cost of Arcane Missiles (5143) only if Frostbolt still costs mana, avoiding a Clearcasting-only alert. The sample HUD preview shows the overlays.
+
+## Druid
+
+The main resource bar shows energy in Cat Form, rage in Bear Form, and mana otherwise. A fixed secondary row shows mana in Cat and Bear, background energy in caster and travel forms, and an empty row in Moonkin. The combo row keeps its space outside Cat Form. The shift badge shows how many casts of the current or first learned form the player's mana can afford, with Shifting Power information when known.
+
+Druid has four overlaid Essential bars for caster, Moonkin, Cat, and Bear. Only the current form's bar is visible, including during combat; Travel and Aquatic show none. Each Essential bar is a single centered row at the chosen icon size; it can extend past the HUD width. Utility rows grow downward. Feral Charge stays in Utility, showing the Cat version in Cat Form and the Bear version otherwise. Form-specific spells appear only in their applicable Essential bars, while Faerie Fire appears in all four. Cat, Bear, and Moonkin cues decorate matching cooldown icons with text, aura progress, and warning borders. Target debuff icons use a native aura countdown when combat hides expiration values. Resource marks remain on the main bar. Clearcasting turns that bar cyan and adds a yellow pixel glow inside the GCD border in every form. The Clearcasting alert toggle controls both cues, and the sample HUD preview displays them. When the client restricts Clearcasting aura data, Vigil detects the proc from the cost of a normally costly spell. Where combat values are protected, Vigil avoids making Lua decisions from secret values.
+
+## License and credit
+
+Vigil adapts RogueHUD and MageHUD source, copyright 2026 beemerwt, under [Apache License 2.0](LICENSE). Bundled Inter fonts retain the [SIL Open Font License 1.1](Media/Fonts/LICENSE-Inter-OFL.txt).
+Bundled LibCustomGlow retains its [MIT license](Libs/LibCustomGlow-1.0/LICENSE). Bundled LibStub is public domain.
+
+Druid behavior and the spell catalogue were informed by ForeverCatLitter (Miao Litter), copyright 2026 Elspeth and contributors, GPL-2.0-only. Vigil does not bundle ForeverCatLitter source or media. If you build upon ForeverCatLitter's source, retain its license and attribution and let its author know.
