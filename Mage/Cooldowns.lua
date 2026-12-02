@@ -9,6 +9,10 @@ local armedRange = {}
 local FROST_NOVA_RANKS = {122, 865, 6131, 10230}
 local POLYMORPH_RANKS = {118, 12824, 12825, 12826}
 local ARCANE_INTELLECT_RANKS = {1459, 1460, 1461, 10156, 10157}
+RH.essentialAuraDefaults = {
+  [400588] = {mode = "aura", auraID = 400589, unit = "player", auraKind = "buff",
+    caster = "any", hideAbsent = true},
+}
 RH.auraRankIDs = {}
 for _, ranks in ipairs({FROST_NOVA_RANKS, POLYMORPH_RANKS, ARCANE_INTELLECT_RANKS}) do
   for _, id in ipairs(ranks) do RH.auraRankIDs[id] = ranks end
@@ -41,8 +45,8 @@ local function Entries(which)
 end
 RH.CooldownEntries = Entries
 
-local function CreateIcon(row)
-  local frame = RH.NewIcon(row.holder, RH.db.cooldown.essentialSize)
+local function CreateIcon(row, which)
+  local frame = RH.NewIcon(row.holder, RH.db.cooldown.essentialSize, RH.CDM.EssentialIconTemplate(which))
   frame:EnableMouse(false)
   frame.cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
   frame.cooldown:SetAllPoints(frame.texture)
@@ -198,7 +202,7 @@ local function Refresh()
         local id = entry.spellID
         if entry.mode ~= "aura" then wantedRange[id] = true end
         local frame = row.icons[index]
-        if not frame then frame = CreateIcon(row) row.icons[index] = frame end
+        if not frame then frame = CreateIcon(row, which) row.icons[index] = frame end
         if frame.spell ~= id or (frame.cdmEntry and frame.cdmEntry.mode ~= entry.mode) then
           frame.onCooldown, frame.auraActive = nil, false
           ClearCooldown(frame.cooldown)

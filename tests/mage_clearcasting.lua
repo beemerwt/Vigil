@@ -1,9 +1,11 @@
+-- Run with luajit tests/mage_clearcasting.lua [native].
 local listeners, refreshers = {}, {}
 local now, aura, restricted, talentKnown, manaCost, inCombat = 0, nil, false, true, 40, false
 local barrageAura, barrageRestricted, missilesCost = nil, false, 40
 local glowStarts = 0
 local frames = {}
 local costQueries = {}
+local native, nativeAuraID = arg[1] == "native", nil
 local bar = {visible = true}
 function bar:GetSize() return 240, 20 end
 function bar:IsVisible() return self.visible end
@@ -12,31 +14,52 @@ function gcd:GetFrameLevel() return 10 end
 
 local function Frame()
   local frame = {}
-  function frame:SetAlpha(value) self.alpha = value end
+  function frame:SetAlpha(value)
+    assert(not (self.kind == "AuraContainer" and self.enabled and inCombat),
+      "native aura containers can restrict changes in combat")
+    self.alpha = value
+  end
   function frame:SetScript(name, fn) self[name] = fn end
   function frame:ClearAllPoints() end
   function frame:SetPoint(...) self.point = {...} end
   function frame:SetSize(width, height) self.width, self.height = width, height end
+  function frame:SetAllPoints() end
+  function frame:Show() self.shown = true end
   function frame:SetFrameLevel() end
   function frame:SetFrameStrata(strata) self.strata = strata end
+  function frame:EnableMouse() end
+  function frame:SetEnabled(value) self.enabled = value end
+  function frame:SetAuraProcessingPolicy() end
+  function frame:SetUnit(unit) self.unit = unit end
+  function frame:AddAuraSlot(_, filter, options)
+    assert(filter == "HELPFUL")
+    self.auraIDs = options.candidateFilters.includeSpellIDs
+    self.button = CreateFrame("AuraButton", nil, self)
+    options.initializeFrame(self.button)
+  end
   function frame:CreateTexture()
     local texture = {}
     function texture:SetAllPoints() end
     function texture:SetTexture(id) self.id = id end
     function texture:SetTexCoord(...) self.coords = {...} end
+    texture.SetPoint = frame.SetPoint
+    texture.SetSize = frame.SetSize
     self.texture = texture
+    self.textures = self.textures or {}
+    self.textures[#self.textures + 1] = texture
     return texture
   end
   return frame
 end
 
 UIParent = Frame()
-CreateFrame = function(_, _, parent)
+CreateFrame = function(kind, _, parent)
   local frame = Frame()
-  frame.parent = parent
+  frame.kind, frame.parent = kind, parent
   frames[#frames + 1] = frame
   return frame
 end
+if native then CustomAuraContainerAuraProcessingPolicy = {None = 0} end
 GetTime = function() return now end
 InCombatLockdown = function() return inCombat end
 Enum = {PowerType = {Mana = 0}}
@@ -80,6 +103,61 @@ end
 assert(loadfile("Mage/Cues.lua"))("Vigil", RH)
 listeners.PLAYER_LOGIN()
 for _, refresh in ipairs(refreshers) do refresh() end
+
+if native then
+  local function VisibleMissiles()
+    local visible = 0
+    for _, frame in ipairs(frames) do
+      local parent, shown = frame, true
+      while parent do
+        local container = parent.kind == "AuraButton" and parent.parent
+        if parent.alpha == 0 or (container and (not container.shown or not container.enabled
+          or container.unit ~= "player" or not container.auraIDs[nativeAuraID])) then
+          shown = false
+          break
+        end
+        parent = parent.parent
+      end
+      if shown then
+        for _, texture in ipairs(frame.textures or {}) do
+          if texture.id == 449486 then visible = visible + 1 end
+        end
+      end
+    end
+    return visible
+  end
+
+  inCombat, barrageRestricted, missilesCost, nativeAuraID = true, true, 0, 400589
+  listeners.UNIT_AURA(nil, "player")
+  assert(VisibleMissiles() == 2, "Missile Barrage must already be visible")
+
+  restricted, manaCost = true, 0
+  listeners.UNIT_AURA(nil, "player")
+  assert(RH.clearcastingActive, "Clearcasting must be active")
+  assert(VisibleMissiles() == 2, "Clearcasting hid the active Missile Barrage textures")
+
+  nativeAuraID = nil
+  listeners.UNIT_AURA(nil, "player")
+  assert(VisibleMissiles() == 0, "Clearcasting alone must leave the textures hidden")
+  nativeAuraID = 1326083
+  listeners.UNIT_AURA(nil, "player")
+  assert(VisibleMissiles() == 2, "Missile Barrage must appear if it starts during Clearcasting")
+
+  RH.db.missileBarrage.enabled = false
+  RH.UpdateMageCues()
+  assert(VisibleMissiles() == 0, "turning off the alert hides the native textures")
+  RH.db.missileBarrage.enabled, RH.preview = true, true
+  RH.UpdateMageCues()
+  assert(VisibleMissiles() == 2, "preview shows exactly one pair during a proc")
+  nativeAuraID = nil
+  assert(VisibleMissiles() == 2, "preview shows the textures without a proc")
+  RH.db.enabled = false
+  RH.UpdateMageCues()
+  assert(VisibleMissiles() == 0, "turning off the HUD hides preview textures")
+  print("PASS: native Missile Barrage textures track both aura IDs independently of Clearcasting")
+  return
+end
+
 assert(not RH.clearcastingActive and glowStarts == 1,
   "initial active=" .. tostring(RH.clearcastingActive) .. " glow starts=" .. glowStarts)
 assert(costQueries[116] and costQueries[5143] and not costQueries[133],

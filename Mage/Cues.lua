@@ -4,8 +4,11 @@ if not RH.isMage then return end
 local TALENT_ID = 11213
 local AURA_ID = 12536
 local MISSILE_BARRAGE_AURA_ID = 400589
+local MISSILE_BARRAGE_FOREVER_AURA_ID = 1326083
 local ARCANE_MISSILES_ID = 5143
 local MISSILE_BARRAGE_TEXTURE = 449486
+local MISSILE_BARRAGE_WIDTH, MISSILE_BARRAGE_HEIGHT = 128, 256
+local MISSILE_BARRAGE_OFFSET = 200
 local CLEARCASTING_DURATION = 15
 local CLEARCASTING_GLOW_KEY = "VigilMageClearcasting"
 local costWatch = {116} -- Frostbolt
@@ -14,6 +17,7 @@ local talentKnown = false
 local clearcastingSince
 local glowHost, glowInitialized, glowVisible
 local missileBarrageFrames = {}
+local missileBarrageHost
 local normalMissilesCost
 local missileBarrageVisible
 local colorEnabled
@@ -124,7 +128,6 @@ local function MissileBarrageFromCost()
 end
 
 local function MissileBarrageActive()
-  if RH.preview then return true end
   local fromAura = MissileBarrageFromAura()
   if fromAura ~= nil then return fromAura end
   return MissileBarrageFromCost()
@@ -165,29 +168,75 @@ function RH.UpdateMageCues()
     glowHost:SetAlpha(showGlow and 1 or 0)
     glowVisible = showGlow
   end
-  local showMissileBarrage = RH.db.enabled and RH.db.missileBarrage.enabled
-    and MissileBarrageActive()
+  local barrageEnabled = RH.db.enabled and RH.db.missileBarrage.enabled
+  if missileBarrageHost then
+    missileBarrageHost:SetAlpha(barrageEnabled and not RH.preview and 1 or 0)
+  end
+  local showMissileBarrage = barrageEnabled and (RH.preview == true
+    or (not missileBarrageHost and MissileBarrageActive()))
   if showMissileBarrage ~= missileBarrageVisible then
     for _, frame in ipairs(missileBarrageFrames) do frame:SetAlpha(showMissileBarrage and 1 or 0) end
     missileBarrageVisible = showMissileBarrage
   end
 end
 
+local function MissileBarrageTexture(frame, x)
+  local texture = frame:CreateTexture(nil, "ARTWORK")
+  texture:SetTexture(MISSILE_BARRAGE_TEXTURE)
+  if x > 0 then texture:SetTexCoord(1, 0, 0, 1) end
+  return texture
+end
+
+local function BuildNativeMissileBarrage()
+  if not CustomAuraContainerAuraProcessingPolicy then return end
+  local width = 2 * MISSILE_BARRAGE_OFFSET + MISSILE_BARRAGE_WIDTH
+  local host = CreateFrame("Frame", nil, UIParent)
+  host:SetFrameStrata("MEDIUM")
+  host:SetSize(width, MISSILE_BARRAGE_HEIGHT)
+  host:SetPoint("CENTER", UIParent, "CENTER")
+  host:SetAlpha(0)
+  local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+  container:EnableMouse(false)
+  container:SetEnabled(false)
+  container:SetAllPoints(host)
+  container:SetAuraProcessingPolicy(CustomAuraContainerAuraProcessingPolicy.None)
+  -- The native slot controls visibility even when Lua cannot read the buff.
+  container:AddAuraSlot("VigilMissileBarrage", "HELPFUL", {
+    candidateFilters = {includeSpellIDs = {
+      [MISSILE_BARRAGE_AURA_ID] = true,
+      [MISSILE_BARRAGE_FOREVER_AURA_ID] = true,
+    }},
+    initializeFrame = function(button)
+      button:EnableMouse(false)
+      button:SetSize(width, MISSILE_BARRAGE_HEIGHT)
+      button:ClearAllPoints()
+      button:SetPoint("CENTER", container, "CENTER")
+      for _, x in ipairs({-MISSILE_BARRAGE_OFFSET, MISSILE_BARRAGE_OFFSET}) do
+        local texture = MissileBarrageTexture(button, x)
+        texture:SetSize(MISSILE_BARRAGE_WIDTH, MISSILE_BARRAGE_HEIGHT)
+        texture:SetPoint("CENTER", button, "CENTER", x, 0)
+      end
+    end,
+  })
+  container:SetUnit("player")
+  container:SetEnabled(true)
+  container:Show()
+  missileBarrageHost = host
+end
+
 local function Build()
   glowHost = CreateFrame("Frame", nil, RH.hud)
   glowHost:SetAlpha(0)
-  for _, x in ipairs({-200, 200}) do
+  for _, x in ipairs({-MISSILE_BARRAGE_OFFSET, MISSILE_BARRAGE_OFFSET}) do
     local frame = CreateFrame("Frame", nil, UIParent)
-    frame:SetSize(128, 256)
+    frame:SetSize(MISSILE_BARRAGE_WIDTH, MISSILE_BARRAGE_HEIGHT)
     frame:SetPoint("CENTER", UIParent, "CENTER", x, 0)
     frame:SetFrameStrata("MEDIUM")
     frame:SetAlpha(0)
-    local texture = frame:CreateTexture(nil, "ARTWORK")
-    texture:SetAllPoints(frame)
-    texture:SetTexture(MISSILE_BARRAGE_TEXTURE)
-    if x > 0 then texture:SetTexCoord(1, 0, 0, 1) end
+    MissileBarrageTexture(frame, x):SetAllPoints(frame)
     missileBarrageFrames[#missileBarrageFrames + 1] = frame
   end
+  BuildNativeMissileBarrage()
   local ticker = CreateFrame("Frame", nil, RH.hud)
   ticker:SetScript("OnUpdate", function(_, delta)
     elapsed = elapsed + delta
