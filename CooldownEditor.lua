@@ -166,8 +166,12 @@ end
 local function AddCopy(spellID, row, target, after)
   if not CanEdit() then return false end
   if type(spellID) ~= "number" then Notice("Drag a spell from the spellbook.") return false end
-  local ok, copy = CDM.Add({spellID = spellID, row = row, mode = "cooldown",
-    position = PositionFor(row, target, nil, after)}, true)
+  local entry = {spellID = spellID, row = row, mode = "cooldown",
+    position = PositionFor(row, target, nil, after)}
+  if row == "essential" and RH.essentialAuraDefaults then
+    for field, value in pairs(RH.essentialAuraDefaults[spellID] or {}) do entry[field] = value end
+  end
+  local ok, copy = CDM.Add(entry, true)
   if not ok then Notice(copy) return false end
   selected = copy
   CDM.RenderEditor()
@@ -593,6 +597,12 @@ function CDM.ShowMenu(tile)
   menu:Show()
 end
 
+local function PreferredSpellID(query)
+  for id in pairs(RH.essentialAuraDefaults or {}) do
+    if SpellName(id):lower() == query then return id end
+  end
+end
+
 local function DrawerCandidates(query)
   local candidates, seen = {}, {}
   local function Add(id)
@@ -626,7 +636,12 @@ local function DrawerCandidates(query)
   end
   if RH.spells then for _, ranks in pairs(RH.spells) do Add(RH.KnownRank(ranks)) end end
   if RH.druidCatalogue then for _, item in ipairs(RH.druidCatalogue) do Add(item[1]) end end
-  table.sort(candidates, function(a, b) return a.name < b.name end)
+  for id in pairs(RH.essentialAuraDefaults or {}) do Add(id) end
+  local preferredID = PreferredSpellID(query)
+  table.sort(candidates, function(a, b)
+    if (a.id == preferredID) ~= (b.id == preferredID) then return a.id == preferredID end
+    return a.name < b.name
+  end)
   return candidates
 end
 
@@ -972,7 +987,7 @@ local function Build()
   drawer.input:SetScript("OnTextChanged", RenderDrawer)
   drawer.input:SetScript("OnEnterPressed", function(self)
     local value = self:GetText() or ""
-    local id = tonumber(value)
+    local id = tonumber(value) or PreferredSpellID(value:lower())
     if not id and C_Spell and C_Spell.GetSpellInfo then
       local info = RH.Safe(C_Spell.GetSpellInfo, value)
       id = info and RH.Plain(info.spellID)

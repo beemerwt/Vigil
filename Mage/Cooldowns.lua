@@ -9,6 +9,10 @@ local armedRange = {}
 local FROST_NOVA_RANKS = {122, 865, 6131, 10230}
 local POLYMORPH_RANKS = {118, 12824, 12825, 12826}
 local ARCANE_INTELLECT_RANKS = {1459, 1460, 1461, 10156, 10157}
+RH.essentialAuraDefaults = {
+  [400588] = {mode = "aura", auraID = 400589, unit = "player", auraKind = "buff",
+    caster = "any", hideAbsent = true},
+}
 RH.auraRankIDs = {}
 for _, ranks in ipairs({FROST_NOVA_RANKS, POLYMORPH_RANKS, ARCANE_INTELLECT_RANKS}) do
   for _, id in ipairs(ranks) do RH.auraRankIDs[id] = ranks end
