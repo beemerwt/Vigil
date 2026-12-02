@@ -29,8 +29,8 @@ function RH.NewText(parent, size, layer)
   return fs
 end
 
-function RH.NewIcon(parent, size)
-  local frame = CreateFrame("Frame", nil, parent)
+function RH.NewIcon(parent, size, template)
+  local frame = CreateFrame("Frame", nil, parent, template)
   frame:SetSize(size, size)
   RH.Style.CreateIcon(frame)
   RH.Style.ApplyIcon(frame)

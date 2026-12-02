@@ -1,8 +1,10 @@
 -- Run from the Vigil directory with: luajit tests/native_aura.lua
 local created = {}
 local events = {}
-local function Frame(kind)
-  local frame = {kind = kind, groups = {}, slots = {}}
+local layoutTemplate = "DisableUntrustedLayoutScriptsTemplate"
+local enforceLayoutRestrictions, failVisibleAnchor
+local function Frame(kind, template)
+  local frame = {kind = kind, template = template, groups = {}, slots = {}}
   local methods = {
     SetScript = function() end, Hide = function(self) self.hidden = true end,
     Show = function(self) self.hidden = false end,
@@ -13,6 +15,15 @@ local function Frame(kind)
     SetAllPoints = function() end,
     ClearAllPoints = function(self) self.anchor = nil end,
     SetPoint = function(self, point, relative, relativePoint, x, y)
+      if enforceLayoutRestrictions then
+        if relative.restrictedLayout and not (self.template and self.template:find(layoutTemplate, 1, true)) then
+          error("Frame:SetPoint(): Anchoring disallowed: UntrustedLayoutScriptExecution")
+        end
+        self.restrictedLayout = self.kind == "AuraContainer" or relative.restrictedLayout
+        if failVisibleAnchor and self.kind == "AuraContainer" and point == "TOPLEFT" then
+          error("simulated visible aura anchor failure")
+        end
+      end
       self.anchor = {point, relative, relativePoint, x or 0, y or 0}
     end,
     SetParent = function(self, parent) self.parent = parent end,
@@ -20,6 +31,9 @@ local function Frame(kind)
     UpdateAllAuras = function(self) self.updates = (self.updates or 0) + 1 end,
     GetParent = function(self) return self.parent end,
     EnableMouse = function() end, SetIcon = function(self, icon) self.icon = icon end,
+    SetTexture = function(self, icon) self.icon = icon end,
+    SetVertexColor = function() end, SetDesaturated = function() end, Clear = function() end,
+    SetCooldown = function() end,
     SetAlpha = function(self, alpha) self.alpha = alpha end,
     SetShown = function(self, shown) self.hidden = not shown end,
     SetFlowLayoutAxis = function() end,
@@ -41,8 +55,8 @@ local function Frame(kind)
   }
   return setmetatable(frame, {__index = methods})
 end
-CreateFrame = function(kind, _, parent)
-  local frame = Frame(kind)
+CreateFrame = function(kind, _, parent, template)
+  local frame = Frame(kind, template)
   frame.parent = parent
   created[#created + 1] = frame
   return frame
@@ -185,4 +199,82 @@ RH.CDM.SetEssentialFlow(flowRow, {
 }, 36, 2)
 assert(flowRow.essentialFlow.members[2].visibleAura ~= oldAura and not oldAura.enabled,
   "a unit border color edit must rebuild the locked native button")
-print("PASS: native aura groups and dim slots use configured filters and Mage ranks")
+
+local buildMageCooldowns = events.PLAYER_LOGIN[1]
+assert(loadfile("Mage/HUD.lua"))("Vigil", RH)
+InCombatLockdown = function() return false end
+GetTime = function() return 10 end
+RH.LayoutHUD = function() end
+RH.Style.CreateIcon = function(button) button.texture = Frame("Texture") end
+RH.db.enabled = true
+local cfg = RH.db.cooldown
+cfg.essential, cfg.utility = true, true
+cfg.essentialSize, cfg.essentialGap, cfg.utilitySize, cfg.utilityGap = 36, 2, 28, 2
+cfg.readyAlpha = 1
+RH.CDM.Entries = function(which)
+  if which == "utility" then return {{spellID = 1459, mode = "cooldown"}}, "ready" end
+  return {
+    {spellID = 2136, mode = "cooldown"},
+    {spellID = 122, mode = "aura", auraID = 122, unit = "target", auraKind = "debuff", caster = "mine"},
+    {spellID = 118, mode = "aura", auraID = 118, unit = "target", auraKind = "debuff", caster = "mine"},
+  }, "ready"
+end
+RH.BestKnownForID = function(id) return id end
+RH.SpellIcon = function(id) return id end
+buildMageCooldowns()
+local refreshMageCooldowns = events.SPELLS_CHANGED[1]
+local mageRow
+local setEssentialFlow = RH.CDM.SetEssentialFlow
+RH.CDM.SetEssentialFlow = function(row, ...)
+  mageRow = row
+  return setEssentialFlow(row, ...)
+end
+
+enforceLayoutRestrictions = true
+RH.preview = true
+refreshMageCooldowns()
+local previewIcon = mageRow.essentialFlow.members[1].frame
+RH.preview = false
+refreshMageCooldowns()
+local members = mageRow.essentialFlow.members
+assert(#members == 3 and members[1].frame.spell == 2136 and not members[1].frame.hidden,
+  "Mage refresh must show Fire Blast in a mixed Essentials row")
+assert(members[1].frame == previewIcon, "a fixed icon created in preview must work in the native layout")
+for index, rank in ipairs({10230, 12826}) do
+  local aura = members[index + 1].visibleAura
+  assert(aura.enabled and aura.unit == "target" and aura.groups.Vigil.filter == "HARMFUL|PLAYER"
+    and aura.groups.Vigil.options.candidateFilters.includeSpellIDs[rank],
+    "Mage refresh must enable the configured native debuff filter")
+end
+
+cfg.essentialGap = 3
+local firstNewFrame = #created + 1
+failVisibleAnchor = true
+local ok, err = pcall(refreshMageCooldowns)
+assert(not ok and err:find("simulated visible aura anchor failure", 1, true))
+assert(mageRow.essentialFlow == nil, "a failed anchor must leave the flow out of the cache")
+local partialAuras = {}
+for index = firstNewFrame, #created do
+  local f = created[index]
+  if f.kind == "AuraContainer" then partialAuras[#partialAuras + 1] = f end
+end
+assert(#partialAuras == 3, "the failure must interrupt a partially built native layout")
+
+failVisibleAnchor = false
+refreshMageCooldowns()
+assert(#mageRow.essentialFlow.members == 3 and mageRow.essentialFlow.members[3].visibleAura.enabled,
+  "an identical refresh must rebuild the incomplete flow")
+for _, aura in ipairs(partialAuras) do
+  assert(not aura.enabled and aura.hidden and aura.anchor == nil,
+    "retry must retire previously created aura containers")
+end
+local rebuilt = mageRow.essentialFlow
+refreshMageCooldowns()
+assert(mageRow.essentialFlow == rebuilt, "an identical refresh must reuse a completed flow")
+
+cfg.essential = false
+refreshMageCooldowns()
+assert(mageRow.holder.hidden and #mageRow.essentialFlow.members == 0,
+  "disabling Essentials must retire its flow and hide the row")
+
+print("PASS: native auras, mixed Mage Essentials layout, and anchor failure recovery")

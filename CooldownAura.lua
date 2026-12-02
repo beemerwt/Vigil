@@ -193,10 +193,21 @@ local function NativeButton(button, size, entry)
   button:SetDurationCooldown(button.cooldown)
 end
 
-function RH.CDM.NativeAvailable()
-  return not RH.preview and CustomAuraContainerAuraProcessingPolicy ~= nil
+local layoutTemplate = "DisableUntrustedLayoutScriptsTemplate"
+
+local function NativeLayoutAvailable()
+  return CustomAuraContainerAuraProcessingPolicy ~= nil
     and C_UnitAuras ~= nil and AnchorUtil ~= nil
     and AnchorUtil.FlowLayoutAxis ~= nil and AnchorUtil.FlowDirection ~= nil
+end
+
+function RH.CDM.NativeAvailable()
+  return not RH.preview and NativeLayoutAvailable()
+end
+
+function RH.CDM.EssentialIconTemplate(which)
+  -- A fixed icon created in preview can be reused in the native layout.
+  if which == "essential" and NativeLayoutAvailable() then return layoutTemplate end
 end
 
 local function NativeStyleSignature()
@@ -271,15 +282,17 @@ end
 -- so the visible chain starts half its live length left of the HUD centre.
 -- No Lua code inspects those secret widths or aura presence.
 local function FlowFrame(parent)
-  local frame = CreateFrame("Frame", nil, parent, "DisableUntrustedLayoutScriptsTemplate")
+  local frame = CreateFrame("Frame", nil, parent, layoutTemplate)
   frame:EnableMouse(false)
   if frame.SetRoundLayoutToNearestPixel then frame:SetRoundLayoutToNearestPixel(false) end
   return frame
 end
 
-local function FlowAura(parent, entry, elementWidth, size, shadow)
+local function BuildFlowAura(member, parent, elementWidth, size, shadow)
   local container = CreateFrame("AuraContainer", nil, parent,
-    "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+    "CustomAuraContainerTemplate, " .. layoutTemplate)
+  member[shadow and "shadowAura" or "visibleAura"] = container
+  local entry = member.entry
   container:EnableMouse(false)
   container:SetEnabled(false)
   container:SetAuraProcessingPolicy(CustomAuraContainerAuraProcessingPolicy.None)
@@ -310,38 +323,49 @@ local function FlowAura(parent, entry, elementWidth, size, shadow)
   nativeContainers[container] = entry.unit or "target"
   container:SetEnabled(true)
   container:Show()
-  return container
 end
 
-function RH.CDM.SetEssentialFlow(row, specs, size, gap)
-  local parts = {tostring(size), tostring(gap), NativeStyleSignature()}
-  for _, spec in ipairs(specs) do
-    local entry = spec.entry
-    parts[#parts + 1] = table.concat({spec.frame and "fixed" or "aura",
-      tostring(spec.frame), tostring(entry.spellID), tostring(entry.auraID),
-      tostring(entry.unit), tostring(entry.auraKind), tostring(entry.caster)}, ":")
-  end
-  local signature = table.concat(parts, "|")
-  if row.essentialFlow and row.essentialFlow.signature == signature then
-    RH.CDM.RefreshEssentialFlow(row)
-    return
-  end
-  local old = row.essentialFlow
-  if old then
-    for _, member in ipairs(old.members) do
-      if member.visibleAura then Retire(member.visibleAura) end
-      if member.shadowAura then Retire(member.shadowAura) end
-      if member.carrier then member.carrier:Hide() end
-      if member.shadowFrame then member.shadowFrame:Hide() end
+local function RefreshFlow(row, flow, isVisible)
+  local step, half = flow.size + flow.gap, (flow.size + flow.gap) / 2
+  for _, member in ipairs(flow.members) do
+    if member.frame then
+      local show = member.frame.spell and not member.frame.hiddenByAura
+        and (not isVisible or isVisible(member.frame))
+      member.carrier:SetWidth(show and step or 0)
+      member.shadowFrame:SetWidth(show and half or 0)
+      member.frame:SetShown(show and true or false)
     end
-    if old.center then old.center:Hide() end
-    if old.start then old.start:Hide() end
   end
-  local flow = {signature = signature, members = {}, size = size, gap = gap}
-  row.essentialFlow = flow
-  row.holder:SetSize(RH.db.width, size)
-  row.holder:SetShown(#specs > 0)
+  row.holder:SetShown(#flow.members > 0)
+  row.holder:SetSize(RH.db.width, flow.size)
+end
+
+local function ClearFlowFrame(frame)
+  if not frame then return end
+  frame:ClearAllPoints()
+  frame:Hide()
+end
+
+local function ClearFlow(flow)
+  -- Release dependents before the frames they are anchored to.
+  for index = #flow.members, 1, -1 do
+    local member = flow.members[index]
+    if member.carrier then member.frame:ClearAllPoints() end
+    ClearFlowFrame(member.carrier)
+    Retire(member.visibleAura)
+  end
+  ClearFlowFrame(flow.start)
+  for index = #flow.members, 1, -1 do
+    local member = flow.members[index]
+    ClearFlowFrame(member.shadowFrame)
+    Retire(member.shadowAura)
+  end
+  ClearFlowFrame(flow.center)
+end
+
+local function AnchorFlow(row, flow, specs)
   if #specs == 0 then return end
+  local size, gap = flow.size, flow.gap
   flow.center = FlowFrame(row.holder)
   flow.center:SetSize(1, 1)
   flow.center:SetPoint("TOP", row.holder, "TOP", 0, 0)
@@ -351,17 +375,17 @@ function RH.CDM.SetEssentialFlow(row, specs, size, gap)
   local previous, point, offset = flow.center, "TOP", 0
   for _, spec in ipairs(specs) do
     local member = {frame = spec.frame, entry = spec.entry}
+    flow.members[#flow.members + 1] = member
     if spec.frame then
       member.shadowFrame = FlowFrame(row.holder)
       member.shadowFrame:SetSize(half, 1)
       member.shadowFrame:SetPoint("TOPRIGHT", previous, point, offset, 0)
       previous, point, offset = member.shadowFrame, "TOPLEFT", 0
     else
-      member.shadowAura = FlowAura(row.holder, spec.entry, half + 1, size, true)
+      BuildFlowAura(member, row.holder, half + 1, size, true)
       member.shadowAura:SetPoint("TOPRIGHT", previous, point, offset, 0)
       previous, point, offset = member.shadowAura, "TOPLEFT", 1
     end
-    flow.members[#flow.members + 1] = member
   end
   -- The native step includes the configured trailing gap. Moving the start
   -- right by half that gap centres the visible artwork rather than the step.
@@ -376,29 +400,40 @@ function RH.CDM.SetEssentialFlow(row, specs, size, gap)
       member.frame:SetPoint("TOPLEFT", member.carrier, "TOPLEFT", 0, 0)
       previous, point, offset = member.carrier, "TOPRIGHT", 0
     else
-      member.visibleAura = FlowAura(row.holder, member.entry, size + gap + 1, size, false)
+      BuildFlowAura(member, row.holder, size + gap + 1, size, false)
       member.visibleAura:SetPoint("TOPLEFT", previous, point, offset, 0)
       previous, point, offset = member.visibleAura, "TOPRIGHT", -1
     end
   end
-  RH.CDM.RefreshEssentialFlow(row)
+end
+
+function RH.CDM.SetEssentialFlow(row, specs, size, gap)
+  local parts = {tostring(size), tostring(gap), NativeStyleSignature()}
+  for _, spec in ipairs(specs) do
+    local entry = spec.entry
+    parts[#parts + 1] = table.concat({spec.frame and "fixed" or "aura",
+      tostring(spec.frame), tostring(entry.spellID), tostring(entry.auraID),
+      tostring(entry.unit), tostring(entry.auraKind), tostring(entry.caster)}, ":")
+  end
+  local signature = table.concat(parts, "|")
+  if row.essentialFlow and row.essentialFlow.signature == signature then
+    RefreshFlow(row, row.essentialFlow)
+    return
+  end
+  local old = row.pendingEssentialFlow or row.essentialFlow
+  if old then ClearFlow(old) end
+
+  local flow = {signature = signature, members = {}, size = size, gap = gap}
+  -- Keep failed builds available for cleanup without letting refresh reuse them.
+  row.essentialFlow, row.pendingEssentialFlow = nil, flow
+  AnchorFlow(row, flow, specs)
+  RefreshFlow(row, flow)
+  row.essentialFlow, row.pendingEssentialFlow = flow, nil
 end
 
 function RH.CDM.RefreshEssentialFlow(row, isVisible)
   local flow = row and row.essentialFlow
-  if not flow then return end
-  local step, half = flow.size + flow.gap, (flow.size + flow.gap) / 2
-  for _, member in ipairs(flow.members) do
-    if member.frame then
-      local show = member.frame.spell and not member.frame.hiddenByAura
-        and (not isVisible or isVisible(member.frame))
-      member.carrier:SetWidth(show and step or 0)
-      member.shadowFrame:SetWidth(show and half or 0)
-      member.frame:SetShown(show and true or false)
-    end
-  end
-  row.holder:SetShown(#flow.members > 0)
-  row.holder:SetSize(RH.db.width, flow.size)
+  if flow then RefreshFlow(row, flow, isVisible) end
 end
 
 function RH.CDM.ClearNativeAuraSlot(frame)

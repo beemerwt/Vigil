@@ -41,8 +41,8 @@ local function Entries(which)
 end
 RH.CooldownEntries = Entries
 
-local function CreateIcon(row)
-  local frame = RH.NewIcon(row.holder, RH.db.cooldown.essentialSize)
+local function CreateIcon(row, which)
+  local frame = RH.NewIcon(row.holder, RH.db.cooldown.essentialSize, RH.CDM.EssentialIconTemplate(which))
   frame:EnableMouse(false)
   frame.cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
   frame.cooldown:SetAllPoints(frame.texture)
@@ -198,7 +198,7 @@ local function Refresh()
         local id = entry.spellID
         if entry.mode ~= "aura" then wantedRange[id] = true end
         local frame = row.icons[index]
-        if not frame then frame = CreateIcon(row) row.icons[index] = frame end
+        if not frame then frame = CreateIcon(row, which) row.icons[index] = frame end
         if frame.spell ~= id or (frame.cdmEntry and frame.cdmEntry.mode ~= entry.mode) then
           frame.onCooldown, frame.auraActive = nil, false
           ClearCooldown(frame.cooldown)
