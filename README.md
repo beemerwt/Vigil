@@ -20,7 +20,7 @@ To track Frost Nova on the current target, configure an Essential entry as an au
 
 The enabled-by-default Clearcasting alert turns the mana bar cyan and adds a yellow pixel glow inside the GCD border while the Clearcasting proc is active. The Bars page toggle controls both cues, and the sample HUD preview displays them. Arcane Concentration (11213) grants the proc; Vigil watches the Clearcasting buff (12536) and falls back to the cost of a normally costly damage spell when combat protects aura data.
 
-The separate, enabled-by-default Missile Barrage alert shows two mirrored Arcane Missiles overlays at screen center, 200 pixels to either side. It watches the Missile Barrage buff (400589). When combat protects that aura, it uses the free cost of Arcane Missiles (5143) only if Frostbolt still costs mana, avoiding a Clearcasting-only alert. The sample HUD preview shows the overlays.
+The separate, enabled-by-default Missile Barrage alert shows two mirrored Arcane Missiles overlays at screen center, 200 pixels to either side. On WoW Forever, the native aura slot watches both Missile Barrage buff IDs (400589 and 1326083), so the overlays also show when Clearcasting is active. Clients without native aura slots fall back to checking the buff directly and comparing spell costs when combat protects it. The sample HUD preview shows the overlays.
 
 ## Druid
 
