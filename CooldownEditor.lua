@@ -2,12 +2,12 @@ local _, RH = ...
 if not RH.supported then return end
 
 local CDM = RH.CDM
-local FONT = "Interface\\AddOns\\Vigil\\Media\\Fonts\\Inter-Regular.ttf"
-local BOLD = "Interface\\AddOns\\Vigil\\Media\\Fonts\\Inter-SemiBold.ttf"
+local Widgets = RH.UIWidgets
+local Label, Button = Widgets.NewLabel, Widgets.Button
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local TILE, STEP, COLUMNS = 42, 51, 10
 local panel, body, scroller, search, status, saveButton, menu, details, drawer, confirm, ghost, mouseEvents
-local presetButton, presetMenu, nameDialog
+local presetButton, dropdownMenu, nameDialog
 local sections, tilePools = {}, {}
 local UpdateDetails, RenderDrawer
 local tab = 1
@@ -15,53 +15,25 @@ local selected, dragging, closing = nil, nil, false
 local pickupMode, clickArmed, suppressMouseUp, ignoreReleaseOnce
 local built, rendering = false, false
 
-local function Accent()
-  if VigilDB and VigilDB.settingsUI and VigilDB.settingsUI.accent == "class"
-    and RAID_CLASS_COLORS and RAID_CLASS_COLORS[RH.class] then
-    local color = RAID_CLASS_COLORS[RH.class]
-    return color.r, color.g, color.b
-  end
-  return 1, 0.62, 0.16
-end
+local trackChoices = {{"cooldown", "Cooldown"}, {"aura", "Aura"}}
+local unitChoices = {{"target", "Target"}, {"player", "Player"}, {"focus", "Focus"}, {"pet", "Pet"}}
+local kindChoices = {{"debuff", "Debuff"}, {"buff", "Buff"}}
+local casterChoices = {{"mine", "Mine"}, {"any", "Any"}}
+local absentChoices = {
+  {true, "Hide", "Show this aura only while active. In Essential, it takes no slot when absent and the visible icons stay centered."},
+  {false, "Keep dim slot", "Keep a dim icon in its editor position. Draw the active aura and timer over it when present."},
+}
+local rowChoices = {{"essential", "Essential"}, {"utility", "Utility"}}
 
 local function Paint(parent, color)
-  local texture = parent:CreateTexture(nil, "BACKGROUND")
-  texture:SetAllPoints()
-  texture:SetTexture(WHITE)
-  texture:SetVertexColor(unpack(color))
-  return texture
-end
-
-local function Label(parent, value, size, bold)
-  local label = parent:CreateFontString(nil, "OVERLAY")
-  label:SetFont(bold and BOLD or FONT, size or 12, "")
-  label:SetTextColor(0.88, 0.91, 0.94)
-  label:SetJustifyH("LEFT")
-  label:SetText(value or "")
-  return label
-end
-
-local function Button(parent, title, width, height, onClick)
-  local button = CreateFrame("Button", nil, parent)
-  button:SetSize(width, height or 27)
-  local background = Paint(button, {0.17, 0.21, 0.25, 1})
-  local caption = Label(button, title, 12)
-  caption:SetPoint("CENTER")
-  button.caption = caption
-  button:SetScript("OnEnter", function() background:SetVertexColor(0.27, 0.34, 0.39, 1) end)
-  button:SetScript("OnLeave", function() background:SetVertexColor(0.17, 0.21, 0.25, 1) end)
-  button:SetScript("OnClick", onClick)
-  return button
+  return Widgets.Paint(parent, "BACKGROUND", color)
 end
 
 local function Input(parent, width, hint)
   local edit = CreateFrame("EditBox", nil, parent)
   edit:SetSize(width, 27)
   edit:SetAutoFocus(false)
-  edit:SetFont(FONT, 12, "")
-  edit:SetTextColor(1, 1, 1)
-  Paint(edit, {0.10, 0.13, 0.16, 1})
-  if edit.SetTextInsets then edit:SetTextInsets(7, 7, 0, 0) end
+  Widgets.StyleInput(edit)
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   if hint then
@@ -175,6 +147,7 @@ end
 
 local function SelectTab(which)
   tab = which
+  dropdownMenu:Hide()
   if menu then menu:Hide() end
   if details then details:Hide() end
   CDM.RenderEditor()
@@ -240,7 +213,7 @@ end
 local function DropTarget()
   local x, y = Pointer()
   if not x or not Contains(scroller, x, y) then return end
-  for _, overlay in ipairs({menu, details, drawer, confirm, presetMenu, nameDialog}) do
+  for _, overlay in ipairs({menu, details, drawer, confirm, dropdownMenu, nameDialog}) do
     if Contains(overlay, x, y) then return end
   end
   local foci
@@ -357,9 +330,10 @@ local function CreateTile(section)
   tile.source:SetTextColor(1, 0.68, 0.16)
   tile.mode = Label(tile, "", 9, true)
   tile.mode:SetPoint("BOTTOMRIGHT", -3, 2)
+  tile.mode:SetTextColor(0.88, 0.91, 0.94)
   tile.marker = tile:CreateTexture(nil, "OVERLAY")
   tile.marker:SetTexture(WHITE)
-  tile.marker:SetVertexColor(Accent())
+  tile.marker:SetVertexColor(unpack(Widgets.Accent()))
   tile.marker:SetPoint("TOPLEFT", -3, 0)
   tile.marker:SetPoint("BOTTOMLEFT", -3, 0)
   tile.marker:SetWidth(2)
@@ -421,12 +395,12 @@ local function CreateSection(key, title)
   local heading = Label(frame, title, 14, true)
   heading:SetPoint("TOPLEFT", 0, 0)
   if key == "essential" or key == "utility" then
-    local add = Button(frame, "+", 24, 22, function()
+    local add = Button(frame, "+", 24, function()
       drawer.targetRow = key
-      drawer.target.caption:SetText(key == "essential" and "Essential" or "Utility")
+      drawer.target:SetValueText(Widgets.ChoiceText(rowChoices, key))
       drawer:Show()
       RenderDrawer()
-    end)
+    end, 22)
     add:SetPoint("TOPRIGHT", 0, 3)
     frame.add = add
   end
@@ -537,7 +511,7 @@ function CDM.RenderEditor()
     y = RenderSection("hidden", hidden, y, query)
   end
   body:SetHeight(math.max(1, -y + 12))
-  if presetButton then presetButton.caption:SetText(CDM.ActivePresetName() .. "  ▾") end
+  if presetButton then presetButton:SetValueText(CDM.ActivePresetName()) end
   local valid, reason = CDM.ValidateDraft()
   saveButton:SetEnabled(valid and CDM.DraftChanged())
   saveButton:SetAlpha(valid and CDM.DraftChanged() and 1 or 0.45)
@@ -548,31 +522,28 @@ end
 
 UpdateDetails = function()
   local entry = FindSelected()
-  if not entry or not details then details:Hide() return end
+  if not details then return end
+  if not entry then details:Hide() return end
   details.title:SetText(SpellName(entry.spellID) .. (entry.native and "  [Game]" or "  [Vigil]"))
-  details.mode.caption:SetText(entry.mode == "aura" and "Aura" or "Cooldown")
+  details.mode:SetValueText(Widgets.ChoiceText(trackChoices, entry.mode or "cooldown"))
   local aura = entry.mode == "aura"
   for _, control in ipairs(details.auraControls) do control:SetShown(aura) end
   if aura then
     details.auraID:SetText(tostring(entry.auraID or entry.spellID))
-    details.unit.caption:SetText(entry.unit or "target")
-    details.kind.caption:SetText(entry.auraKind or "debuff")
-    details.caster.caption:SetText(entry.caster or "mine")
-    details.absent.caption:SetText((entry.hideAbsent == false and "Keep dim slot" or "Hide") .. "  ▾")
+    details.unit:SetValueText(Widgets.ChoiceText(unitChoices, entry.unit or "target"))
+    details.kind:SetValueText(Widgets.ChoiceText(kindChoices, entry.auraKind or "debuff"))
+    details.caster:SetValueText(Widgets.ChoiceText(casterChoices, entry.caster or "mine"))
+    details.absent:SetValueText(Widgets.ChoiceText(absentChoices, entry.hideAbsent ~= false))
   end
   details.remove:SetShown(not entry.native)
   details:Show()
 end
 
 function CDM.ShowDetails(entry)
+  if dropdownMenu then dropdownMenu:Hide() end
   if entry and not entry.blizzard then selected = entry end
   if menu then menu:Hide() end
   UpdateDetails()
-end
-
-local function MenuAction(title, callback)
-  local item = Button(menu, title, 190, 27, function() menu:Hide() callback() end)
-  return item
 end
 
 function CDM.ShowMenu(tile)
@@ -607,11 +578,13 @@ function CDM.ShowMenu(tile)
   end
   for index, action in ipairs(actions) do
     local item = menu.items[index]
-    if not item then item = MenuAction(action[1], action[2]) menu.items[index] = item end
-    item.caption:SetText(action[1])
+    if not item then
+      item = Button(menu, "", 190, nil, 27)
+      item:SetPoint("TOPLEFT", 4, -4 - (index - 1) * 29)
+      menu.items[index] = item
+    end
+    item:SetText(action[1])
     item:SetScript("OnClick", function() menu:Hide() action[2]() end)
-    item:ClearAllPoints()
-    item:SetPoint("TOPLEFT", 4, -4 - (index - 1) * 29)
     item:Show()
   end
   menu:SetHeight(#actions * 29 + 8)
@@ -667,15 +640,14 @@ RenderDrawer = function()
     local candidate = candidates[index]
     local button = drawer.results[index]
     if not button then
-      button = Button(drawer, "", 300, 27, function(self)
+      button = Button(drawer, "", 300, function(self)
         if AddCopy(self.spellID, drawer.targetRow) then drawer:Hide() end
-      end)
+      end, 27)
+      button:SetPoint("TOPLEFT", drawer.input, "BOTTOMLEFT", 0, -8 - (index - 1) * 29)
       drawer.results[index] = button
     end
     button.spellID = candidate.id
-    button.caption:SetText(candidate.name .. "  [" .. candidate.id .. "]")
-    button:ClearAllPoints()
-    button:SetPoint("TOPLEFT", 16, -94 - (index - 1) * 29)
+    button:SetText(candidate.name .. "  [" .. candidate.id .. "]")
     button:Show()
   end
 end
@@ -685,7 +657,7 @@ local function CloseSaved()
   if details then details:Hide() end
   if drawer then drawer:Hide() end
   if menu then menu:Hide() end
-  if presetMenu then presetMenu:Hide() end
+  if dropdownMenu then dropdownMenu:Hide() end
   if nameDialog then nameDialog:Hide() end
   closing = true
   panel:Hide()
@@ -734,15 +706,15 @@ local function ShowConfirm(kind, action)
   confirm.action = action
   if kind == "delete" then
     confirm.message:SetText("Delete this cooldown preset? Characters using it will return to Blizzard Baseline.")
-    confirm.first.caption:SetText("Delete")
-    confirm.second.caption:SetText("Keep preset")
+    confirm.first:SetText("Delete")
+    confirm.second:SetText("Keep preset")
     confirm.third:Hide()
   else
     confirm.message:SetText(kind == "switch" and "Save changes before switching presets?"
       or "Save your Vigil Cooldown Settings changes?")
-    confirm.first.caption:SetText("Save")
-    confirm.second.caption:SetText("Discard")
-    confirm.third.caption:SetText("Keep editing")
+    confirm.first:SetText("Save")
+    confirm.second:SetText("Discard")
+    confirm.third:SetText("Keep editing")
     confirm.third:Show()
   end
   confirm:Show()
@@ -766,29 +738,8 @@ local function SwitchPreset(id)
   if CDM.DraftChanged() then ShowConfirm("switch", Apply) else Apply() end
 end
 
-local function RenderPresetMenu(items)
-  presetMenu.items = items
-  local visible = math.min(9, #items)
-  presetMenu.offset = math.max(0, math.min(presetMenu.offset or 0, #items - visible))
-  for _, button in ipairs(presetMenu.buttons) do button:Hide() end
-  for index = 1, visible do
-    local data = items[presetMenu.offset + index]
-    local button = presetMenu.buttons[index]
-    if not button then
-      button = Button(presetMenu, "", 238, 27, function(self)
-        presetMenu:Hide()
-        self.action()
-      end)
-      presetMenu.buttons[index] = button
-    end
-    button.caption:SetText(data.label)
-    button.action = data.action
-    button:ClearAllPoints()
-    button:SetPoint("TOPLEFT", 5, -5 - (index - 1) * 29)
-    button:Show()
-  end
-  presetMenu:SetHeight(visible * 29 + 10)
-  presetMenu:Show()
+local function ShowPresetChoices(items)
+  dropdownMenu:Toggle(presetButton, items, function(item) item[1]() end, 9)
 end
 
 local function ShowLegacyMenu()
@@ -798,7 +749,7 @@ local function ShowLegacyMenu()
   table.sort(names)
   for _, name in ipairs(names) do
     local source = name
-    items[#items + 1] = {label = source, action = function()
+    items[#items + 1] = {function()
       ShowNameDialog("Import from " .. source, source .. " Cooldowns", function(newName)
         local ok, reason = CDM.ImportLegacy(source, newName)
         if not ok then return false, reason end
@@ -807,10 +758,9 @@ local function ShowLegacyMenu()
         CDM.RenderEditor()
         return true
       end)
-    end}
+    end, source}
   end
-  presetMenu.offset = 0
-  RenderPresetMenu(items)
+  ShowPresetChoices(items)
 end
 
 local function ShowPresetMenu()
@@ -818,10 +768,10 @@ local function ShowPresetMenu()
   local active = CDM.ActivePresetID()
   for _, preset in ipairs(CDM.ListPresets()) do
     local id = preset.id
-    items[#items + 1] = {label = (id == active and "*  " or "    ") .. preset.name,
-      action = function() SwitchPreset(id) end}
+    items[#items + 1] = {function() SwitchPreset(id) end,
+      (id == active and "*  " or "    ") .. preset.name}
   end
-  items[#items + 1] = {label = "+ Save as New Preset", action = function()
+  items[#items + 1] = {function()
     ShowNameDialog("Save as new cooldown preset", "", function(name)
       local ok, reason = CDM.SaveDraftAs(name)
       if not ok then return false, reason end
@@ -829,17 +779,17 @@ local function ShowPresetMenu()
       CDM.RenderEditor()
       return true
     end)
-  end}
+  end, "+ Save as New Preset"}
   if active ~= CDM.BASELINE then
-    items[#items + 1] = {label = "Rename Preset", action = function()
+    items[#items + 1] = {function()
       ShowNameDialog("Rename cooldown preset", CDM.ActivePresetName(), function(name)
         local ok, reason = CDM.RenamePreset(active, name)
         if not ok then return false, reason end
         CDM.RenderEditor()
         return true
       end)
-    end}
-    items[#items + 1] = {label = "Delete Preset", action = function()
+    end, "Rename Preset"}
+    items[#items + 1] = {function()
       local function AskDelete()
         ShowConfirm("delete", function()
           local ok, reason = CDM.DeletePreset(active)
@@ -850,14 +800,13 @@ local function ShowPresetMenu()
         end)
       end
       if CDM.DraftChanged() then ShowConfirm("switch", AskDelete) else AskDelete() end
-    end}
+    end, "Delete Preset"}
   end
-  items[#items + 1] = {label = "Import from HUD Profile...", action = function()
+  items[#items + 1] = {function()
     if CDM.DraftChanged() then ShowConfirm("switch", ShowLegacyMenu)
     else ShowLegacyMenu() end
-  end}
-  presetMenu.offset = 0
-  RenderPresetMenu(items)
+  end, "Import from HUD Profile..."}
+  ShowPresetChoices(items)
 end
 
 local function Build()
@@ -866,6 +815,7 @@ local function Build()
   panel:SetSize(600, 620)
   panel:SetPoint("CENTER")
   panel:SetFrameStrata("DIALOG")
+  dropdownMenu = Widgets.CreateMenu(panel, "VigilCooldownEditorDropdown")
   panel:SetMovable(true)
   panel:EnableMouse(true)
   panel:RegisterForDrag("LeftButton")
@@ -873,7 +823,7 @@ local function Build()
   panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
   panel:SetScript("OnKeyDown", function(self, key)
     if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(key ~= "ESCAPE") end
-    if key == "ESCAPE" and dragging then ClearPickup(true) end
+    if key == "ESCAPE" and not Widgets.DismissDropdown() and dragging then ClearPickup(true) end
   end)
   if panel.SetBackdrop then
     panel:SetBackdrop({bgFile = WHITE, edgeFile = WHITE, edgeSize = 1})
@@ -902,14 +852,14 @@ local function Build()
     end
   end)
   local title = Label(panel, "Vigil Cooldown Settings", 17, true)
-  title:SetTextColor(Accent())
+  title:SetTextColor(unpack(Widgets.Accent()))
   title:SetPoint("TOPLEFT", 18, -17)
-  local close = Button(panel, "×", 28, 27, RequestClose)
+  local close = Button(panel, "×", 28, RequestClose, 27)
   close:SetPoint("TOPRIGHT", -14, -12)
-  local cooldownTab = Button(panel, "Cooldowns", 150, 29, function() SelectTab(1) end)
+  local cooldownTab = Button(panel, "Cooldowns", 150, function() SelectTab(1) end, 29)
   cooldownTab:SetPoint("TOPLEFT", 18, -52)
   cooldownTab:SetScript("OnEnter", function() if dragging then SelectTab(1) end end)
-  local buffTab = Button(panel, "Buffs and hidden", 150, 29, function() SelectTab(2) end)
+  local buffTab = Button(panel, "Buffs and hidden", 150, function() SelectTab(2) end, 29)
   buffTab:SetPoint("LEFT", cooldownTab, "RIGHT", 7, 0)
   buffTab:SetScript("OnEnter", function() if dragging then SelectTab(2) end end)
   search = Input(panel, 310, "Search spells")
@@ -917,13 +867,12 @@ local function Build()
   search:SetScript("OnTextChanged", function() CDM.RenderEditor() end)
   scroller = CreateFrame("ScrollFrame", nil, panel)
   scroller:SetPoint("TOPLEFT", 18, -151)
-  scroller:SetPoint("BOTTOMRIGHT", -18, 107)
-  scroller:EnableMouseWheel(true)
-  scroller:SetScript("OnMouseWheel", function(self, delta)
-    self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 51)))
-  end)
+  scroller:SetPoint("BOTTOMRIGHT", -34, 107)
+  local scrollbar = Widgets.MakeScrollbar(panel, scroller)
+  scrollbar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -151)
+  scrollbar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -18, 107)
   body = CreateFrame("Frame", nil, scroller)
-  body:SetSize(550, 1)
+  body:SetSize(548, 1)
   scroller:SetScrollChild(body)
   CreateSection("essential", "Essential Cooldowns")
   CreateSection("utility", "Utility Cooldowns")
@@ -935,26 +884,13 @@ local function Build()
   status:SetPoint("BOTTOMLEFT", 18, 60)
   status:SetWidth(564)
   status:SetWordWrap(true)
-  local save = Button(panel, "Save", 92, 29, Save)
+  local save = Button(panel, "Save", 92, Save, 29)
   save:SetPoint("BOTTOMRIGHT", -18, 14)
   saveButton = save
-  local cancel = Button(panel, "Cancel", 92, 29, Discard)
+  local cancel = Button(panel, "Cancel", 92, Discard, 29)
   cancel:SetPoint("RIGHT", save, "LEFT", -7, 0)
-  presetButton = Button(panel, "Blizzard Baseline  ▾", 248, 29, ShowPresetMenu)
+  presetButton = Widgets.NewDropdown(panel, "", 248, ShowPresetMenu, 29)
   presetButton:SetPoint("BOTTOMLEFT", 18, 14)
-  presetMenu = CreateFrame("Frame", nil, panel)
-  presetMenu:SetSize(248, 40)
-  presetMenu:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 18, 48)
-  presetMenu:SetFrameStrata("TOOLTIP")
-  presetMenu:EnableMouse(true)
-  presetMenu:EnableMouseWheel(true)
-  presetMenu:SetScript("OnMouseWheel", function(self, delta)
-    self.offset = math.max(0, math.min(#self.items - math.min(9, #self.items), self.offset - delta))
-    RenderPresetMenu(self.items)
-  end)
-  Paint(presetMenu, {0.08, 0.11, 0.14, 0.99})
-  presetMenu.buttons = {}
-  presetMenu:Hide()
   menu = CreateFrame("Frame", nil, panel)
   menu:SetSize(198, 40)
   menu:SetFrameStrata("TOOLTIP")
@@ -968,93 +904,48 @@ local function Build()
   Paint(details, {0.08, 0.11, 0.14, 0.99})
   details.title = Label(details, "", 15, true)
   details.title:SetPoint("TOPLEFT", 16, -15)
-  local detailsClose = Button(details, "×", 25, 25, function() details:Hide() end)
+  local detailsClose = Button(details, "×", 25, function() details:Hide() end, 25)
   detailsClose:SetPoint("TOPRIGHT", -12, -10)
-  details.mode = Button(details, "Cooldown", 160, 27, function()
-    local entry = FindSelected()
-    if entry and UpdateEntry({mode = entry.mode == "aura" and "cooldown" or "aura"}) then UpdateDetails() end
-  end)
-  details.mode:SetPoint("TOPRIGHT", -16, -51)
-  local modeLabel = Label(details, "Track", 12)
-  modeLabel:SetPoint("LEFT", 16, -65)
   details.auraControls = {}
-  local function AuraButton(field, title, y, values)
+  local function TrackingChoice(field, title, y, choices)
     local label = Label(details, title, 12)
-    label:SetPoint("LEFT", 16, y)
-    local button = Button(details, "", 160, 27, function()
-      local entry = FindSelected()
-      if not entry then return end
-      local current = entry[field] or values[1]
-      local nextValue = values[1]
-      for index, value in ipairs(values) do
-        if value == current then nextValue = values[index % #values + 1] break end
-      end
-      if UpdateEntry({[field] = nextValue}) then UpdateDetails() end
-    end)
-    button:SetPoint("RIGHT", -16, y)
-    details.auraControls[#details.auraControls + 1] = label
-    details.auraControls[#details.auraControls + 1] = button
+    label:SetPoint("LEFT", details, "TOPLEFT", 16, y)
+    local button = Widgets.NewDropdown(details, "", 160, function(self)
+      dropdownMenu:Toggle(self, choices, function(choice) UpdateEntry({[field] = choice[1]}) end)
+    end, 27)
+    button:SetPoint("RIGHT", details, "TOPRIGHT", -16, y)
+    if field ~= "mode" then
+      details.auraControls[#details.auraControls + 1] = label
+      details.auraControls[#details.auraControls + 1] = button
+    end
     return button
   end
+  details.mode = TrackingChoice("mode", "Track", -65, trackChoices)
   local auraLabel = Label(details, "Aura spell ID", 12)
-  auraLabel:SetPoint("LEFT", 16, -109)
+  auraLabel:SetPoint("LEFT", details, "TOPLEFT", 16, -109)
   details.auraID = Input(details, 84)
-  details.auraID:SetPoint("RIGHT", -105, -109)
-  local auraSave = Button(details, "Set", 75, 27, function()
+  details.auraID:SetPoint("RIGHT", details, "TOPRIGHT", -105, -109)
+  local auraSave = Button(details, "Set", 75, function()
     local id = tonumber(details.auraID:GetText())
     if not id or id <= 0 or id >= 10000000 or id ~= math.floor(id) then Notice("Enter a valid aura spell ID.") return end
-    if UpdateEntry({auraID = id}) then UpdateDetails() end
-  end)
-  auraSave:SetPoint("RIGHT", -16, -109)
+    UpdateEntry({auraID = id})
+  end, 27)
+  auraSave:SetPoint("RIGHT", details, "TOPRIGHT", -16, -109)
   details.auraControls[#details.auraControls + 1] = auraLabel
   details.auraControls[#details.auraControls + 1] = details.auraID
   details.auraControls[#details.auraControls + 1] = auraSave
-  details.unit = AuraButton("unit", "Unit", -147, {"target", "player", "focus", "pet"})
-  details.kind = AuraButton("auraKind", "Aura type", -185, {"debuff", "buff"})
-  details.caster = AuraButton("caster", "Caster", -223, {"mine", "any"})
-  details.absent = Button(details, "", 160, 27, function()
-    details.absentMenu:SetShown(not details.absentMenu:IsShown())
-  end)
-  details.absent:SetPoint("RIGHT", -16, -261)
-  details.absentMenu = CreateFrame("Frame", nil, details)
-  details.absentMenu:SetSize(168, 65)
-  details.absentMenu:SetPoint("TOPRIGHT", details.absent, "BOTTOMRIGHT", 0, -2)
-  details.absentMenu:SetFrameLevel(details:GetFrameLevel() + 10)
-  Paint(details.absentMenu, {0.08, 0.11, 0.14, 0.99})
-  for index, choice in ipairs({
-    {label = "Hide", value = true,
-      tip = "Show this aura only while active. In Essential, it takes no slot when absent and the visible icons stay centered."},
-    {label = "Keep dim slot", value = false,
-      tip = "Keep a dim icon in its editor position. Draw the active aura and timer over it when present."},
-  }) do
-    local selectedChoice = choice
-    local option = Button(details.absentMenu, selectedChoice.label, 160, 27, function()
-      details.absentMenu:Hide()
-      if UpdateEntry({hideAbsent = selectedChoice.value}) then UpdateDetails() end
-    end)
-    option:SetPoint("TOPLEFT", details.absentMenu, "TOPLEFT", 4, -4 - (index - 1) * 29)
-    option:HookScript("OnEnter", function(self)
-      if not GameTooltip then return end
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:SetText(selectedChoice.label)
-      GameTooltip:AddLine(selectedChoice.tip, 0.8, 0.9, 1, true)
-      GameTooltip:Show()
-    end)
-    option:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-  end
-  details.absentMenu:Hide()
-  local absentLabel = Label(details, "When absent", 12)
-  absentLabel:SetPoint("LEFT", 16, -261)
-  details.auraControls[#details.auraControls + 1] = details.absent
-  details.auraControls[#details.auraControls + 1] = absentLabel
-  details.remove = Button(details, "Remove Vigil copy", 170, 27, function()
+  details.unit = TrackingChoice("unit", "Unit", -147, unitChoices)
+  details.kind = TrackingChoice("auraKind", "Aura type", -185, kindChoices)
+  details.caster = TrackingChoice("caster", "Caster", -223, casterChoices)
+  details.absent = TrackingChoice("hideAbsent", "When absent", -261, absentChoices)
+  details.remove = Button(details, "Remove Vigil copy", 170, function()
     local entry = FindSelected()
     if not entry or not entry.uid or not CanEdit() then return end
     CDM.Remove(entry.uid)
     selected = nil
     details:Hide()
     CDM.RenderEditor()
-  end)
+  end, 27)
   details.remove:SetPoint("BOTTOMLEFT", 16, 16)
   details:Hide()
   drawer = CreateFrame("Frame", nil, panel)
@@ -1064,13 +955,15 @@ local function Build()
   Paint(drawer, {0.08, 0.11, 0.14, 0.99})
   local drawerTitle = Label(drawer, "Add a spell", 14, true)
   drawerTitle:SetPoint("TOPLEFT", 16, -14)
-  local drawerClose = Button(drawer, "×", 24, 24, function() drawer:Hide() end)
+  local drawerClose = Button(drawer, "×", 24, function() drawer:Hide() end, 24)
   drawerClose:SetPoint("TOPRIGHT", -12, -10)
   drawer.targetRow = "essential"
-  drawer.target = Button(drawer, "Essential", 120, 27, function(self)
-    drawer.targetRow = drawer.targetRow == "essential" and "utility" or "essential"
-    self.caption:SetText(drawer.targetRow == "essential" and "Essential" or "Utility")
-  end)
+  drawer.target = Widgets.NewDropdown(drawer, "Essential", 120, function(self)
+    dropdownMenu:Toggle(self, rowChoices, function(choice)
+      drawer.targetRow = choice[1]
+      self:SetValueText(choice[2])
+    end)
+  end, 27)
   drawer.target:SetPoint("TOPRIGHT", -16, -48)
   local rowLabel = Label(drawer, "Add to", 12)
   rowLabel:SetPoint("TOPLEFT", 16, -55)
@@ -1106,9 +999,9 @@ local function Build()
     if ok then nameDialog:Hide() else nameDialog.error:SetText(reason or "Could not save preset.") end
   end
   nameDialog.input:SetScript("OnEnterPressed", SubmitName)
-  local nameSave = Button(nameDialog, "Save", 95, 27, SubmitName)
+  local nameSave = Button(nameDialog, "Save", 95, SubmitName, 27)
   nameSave:SetPoint("BOTTOMRIGHT", -18, 14)
-  local nameCancel = Button(nameDialog, "Cancel", 95, 27, function() nameDialog:Hide() end)
+  local nameCancel = Button(nameDialog, "Cancel", 95, function() nameDialog:Hide() end, 27)
   nameCancel:SetPoint("RIGHT", nameSave, "LEFT", -7, 0)
   nameDialog:Hide()
   confirm = CreateFrame("Frame", nil, panel)
@@ -1120,22 +1013,22 @@ local function Build()
   confirm.message:SetPoint("TOPLEFT", 18, -20)
   confirm.message:SetWidth(385)
   confirm.message:SetWordWrap(true)
-  confirm.first = Button(confirm, "Save", 115, 29, function()
+  confirm.first = Button(confirm, "Save", 115, function()
     local kind, action = confirm.kind, confirm.action
     confirm:Hide()
     if kind == "delete" then action()
     elseif kind == "switch" then CommitDraft(action)
     else Save() end
-  end)
+  end, 29)
   confirm.first:SetPoint("BOTTOMLEFT", 18, 18)
-  confirm.second = Button(confirm, "Discard", 115, 29, function()
+  confirm.second = Button(confirm, "Discard", 115, function()
     local kind, action = confirm.kind, confirm.action
     confirm:Hide()
     if kind == "close" then Discard()
     elseif kind == "switch" then CDM.DiscardDraft() action() end
-  end)
+  end, 29)
   confirm.second:SetPoint("LEFT", confirm.first, "RIGHT", 8, 0)
-  confirm.third = Button(confirm, "Keep editing", 115, 29, function() confirm:Hide() end)
+  confirm.third = Button(confirm, "Keep editing", 115, function() confirm:Hide() end, 29)
   confirm.third:SetPoint("LEFT", confirm.second, "RIGHT", 8, 0)
   confirm:Hide()
   panel:SetScript("OnHide", function(self)
@@ -1163,7 +1056,7 @@ local function Build()
     end
   end)
   panel:Hide()
-  if UISpecialFrames then UISpecialFrames[#UISpecialFrames + 1] = "VigilCooldownEditor" end
+  Widgets.SetWindowEscape("VigilCooldownEditor", true)
   built = true
 end
 
@@ -1193,4 +1086,9 @@ function CDM.OpenEditor(spellID)
   end
   CDM.RenderEditor()
   if selected then CDM.ShowDetails(selected) end
+end
+
+SLASH_VIGILCDM1 = "/vigilcdm"
+SlashCmdList.VIGILCDM = function()
+  CDM.OpenEditor()
 end

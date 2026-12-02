@@ -4,10 +4,15 @@ if not RH.supported then return end
 local UI = {}
 RH.OptionsUI = UI
 
-local FONT = "Interface\\AddOns\\Vigil\\Media\\Fonts\\Inter-Regular.ttf"
-local BOLD = "Interface\\AddOns\\Vigil\\Media\\Fonts\\Inter-SemiBold.ttf"
+local Widgets = RH.UIWidgets
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local MEDIA = "Interface\\AddOns\\Vigil\\Media\\"
+local Pixel, Snap, Paint = Widgets.Pixel, Widgets.Snap, Widgets.Paint
+local StyleInput, MakeScrollbar = Widgets.StyleInput, Widgets.MakeScrollbar
+local NewDropdown = Widgets.NewDropdown
+UI.NewLabel = Widgets.NewLabel
+UI.Button = Widgets.Button
+
 local window, scroll, content, searchBox, previewButton
 local pages, order, labels, selectedPage = nil, nil, nil, "welcome"
 local rows, rowY, currentPage, section = {}, -12, nil, nil
@@ -18,34 +23,12 @@ local controls = {}
 local accent = {1, 0.62, 0.16}
 local menu
 
-local function Pixel(frame)
-  return RH.Style and RH.Style.Pixel and RH.Style.Pixel(frame) or 1
-end
-
-local function Snap(value, frame)
-  local pixel = Pixel(frame)
-  return math.floor(value / pixel + 0.5) * pixel
-end
-
-local function Paint(parent, layer, color)
-  local texture = parent:CreateTexture(nil, layer or "BACKGROUND")
-  texture:SetTexture(WHITE)
-  texture:SetVertexColor(unpack(color))
-  texture:SetAllPoints()
-  return texture
-end
-
-local function Accent()
-  local mode = VigilDB and VigilDB.settingsUI and VigilDB.settingsUI.accent or "amber"
-  if mode == "class" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[RH.class] then
-    local color = RAID_CLASS_COLORS[RH.class]
-    return {color.r, color.g, color.b}
-  end
-  return {1, 0.62, 0.16}
+local function HideMenu()
+  if menu then menu:Hide() end
 end
 
 local function ApplyAccent()
-  accent = Accent()
+  accent = Widgets.Accent()
   if window and window.accentLine then window.accentLine:SetVertexColor(unpack(accent)) end
   if window and window.title then window.title:SetTextColor(unpack(accent)) end
   if window and window.sidebarButtons then
@@ -56,15 +39,6 @@ local function ApplyAccent()
   for _, frame in ipairs(rows) do
     if frame.checkMark then frame.checkMark:SetVertexColor(unpack(accent)) end
   end
-end
-
-function UI.NewLabel(parent, value, size, bold)
-  local label = parent:CreateFontString(nil, "OVERLAY")
-  label:SetFont(bold and BOLD or FONT, size or 12)
-  label:SetTextColor(0.87, 0.89, 0.92)
-  label:SetJustifyH("LEFT")
-  label:SetText(value or "")
-  return label
 end
 
 local function MarkChildEscape()
@@ -80,115 +54,6 @@ end
 local function TrackInput(edit)
   edit:HookScript("OnEditFocusGained", function(self) focusedInput = self end)
   edit:HookScript("OnEditFocusLost", function(self) if focusedInput == self then focusedInput = nil end end)
-end
-
-local function StyleInput(edit)
-  edit:SetFont(FONT, 12, "")
-  edit:SetTextColor(0.90, 0.92, 0.95)
-  if edit.SetTextInsets then edit:SetTextInsets(2, 2, 0, 3) end
-  local line = edit:CreateTexture(nil, "ARTWORK")
-  line:SetTexture(WHITE)
-  line:SetPoint("BOTTOMLEFT")
-  line:SetPoint("BOTTOMRIGHT")
-  line:SetHeight(1)
-  local hovered = false
-  local function Update()
-    if edit:HasFocus() then line:SetVertexColor(unpack(accent))
-    elseif hovered then line:SetVertexColor(0.88, 0.90, 0.94)
-    else line:SetVertexColor(0.38, 0.42, 0.47) end
-  end
-  edit:HookScript("OnEnter", function() hovered = true Update() end)
-  edit:HookScript("OnLeave", function() hovered = false Update() end)
-  edit:HookScript("OnEditFocusGained", Update)
-  edit:HookScript("OnEditFocusLost", Update)
-  Update()
-  return edit
-end
-
-local function MakeScrollbar(parent, scroller)
-  local bar = CreateFrame("Frame", nil, parent)
-  bar:SetWidth(8)
-  bar.overflowEnabled = true
-  local track = bar:CreateTexture(nil, "BACKGROUND")
-  track:SetTexture(WHITE)
-  track:SetVertexColor(0.23, 0.27, 0.31, 0.8)
-  track:SetAllPoints()
-  local thumb = CreateFrame("Button", nil, bar)
-  thumb:SetWidth(8)
-  local middle = thumb:CreateTexture(nil, "ARTWORK")
-  middle:SetTexture(WHITE)
-  middle:SetVertexColor(0.94, 0.95, 0.97)
-  middle:SetPoint("TOPLEFT", 0, -4)
-  middle:SetPoint("BOTTOMRIGHT", 0, 4)
-  for _, point in ipairs({"TOP", "BOTTOM"}) do
-    local cap = thumb:CreateTexture(nil, "ARTWORK")
-    cap:SetTexture(MEDIA .. "mask_circle")
-    cap:SetVertexColor(0.94, 0.95, 0.97)
-    cap:SetSize(8, 8)
-    cap:SetPoint(point, thumb, point)
-  end
-  local range, travel, dragging, dragY, dragScroll = 0, 0, false, 0, 0
-  local normalizing = false
-  local function ScrollTo(value)
-    local offset = math.max(0, math.min(range, Snap(value, scroller)))
-    if math.abs(offset - scroller:GetVerticalScroll()) > 0.0001 then
-      normalizing = true
-      scroller:SetVerticalScroll(offset)
-      normalizing = false
-    end
-    return offset
-  end
-  local function Update()
-    local rawRange = math.max(0, scroller:GetVerticalScrollRange() or 0)
-    range = bar.overflowEnabled and rawRange > Pixel(scroller) / 2 and rawRange or 0
-    local offset = scroller:GetVerticalScroll()
-    if not normalizing then offset = ScrollTo(offset) end
-    local height = bar:GetHeight() or 0
-    bar:SetShown(range > 0 and height > 0)
-    if range <= 0 or height <= 0 then return end
-    local size = math.min(height, math.max(Pixel(bar), Snap(math.max(24, math.min(96, height * height / (height + range))), bar)))
-    thumb:SetHeight(size)
-    travel = height - size
-    thumb:ClearAllPoints()
-    thumb:SetPoint("TOP", bar, "TOP", 0, -math.min(travel, Snap(travel * offset / range, bar)))
-  end
-  scroller:HookScript("OnScrollRangeChanged", Update)
-  scroller:HookScript("OnVerticalScroll", Update)
-  bar:SetScript("OnSizeChanged", Update)
-  scroller:EnableMouseWheel(true)
-  local function Wheel(_, delta)
-    if not dragging and range > 0 then ScrollTo(scroller:GetVerticalScroll() - delta * 32) end
-  end
-  scroller:SetScript("OnMouseWheel", Wheel)
-  bar:EnableMouse(true)
-  bar:EnableMouseWheel(true)
-  bar:SetScript("OnMouseWheel", Wheel)
-  thumb:EnableMouseWheel(true)
-  thumb:SetScript("OnMouseWheel", Wheel)
-  thumb:RegisterForDrag("LeftButton")
-  thumb:SetScript("OnDragStart", function()
-    dragging = true
-    local _, y = GetCursorPosition()
-    dragY = y / UIParent:GetEffectiveScale()
-    dragScroll = scroller:GetVerticalScroll()
-    thumb:SetScript("OnUpdate", function()
-      if not dragging or travel <= 0 then return end
-      local _, currentY = GetCursorPosition()
-      local offset = dragY - currentY / UIParent:GetEffectiveScale()
-      ScrollTo(dragScroll + offset * range / travel)
-    end)
-  end)
-  thumb:SetScript("OnDragStop", function()
-    dragging = false
-    thumb:SetScript("OnUpdate", nil)
-  end)
-  bar.Update = Update
-  bar.Wheel = Wheel
-  bar.SetOverflowEnabled = function(_, enabled)
-    bar.overflowEnabled = enabled
-    Update()
-  end
-  return bar
 end
 
 local function TrackColorPicker()
@@ -291,20 +156,6 @@ function UI.Note(value)
   label:SetPoint("TOPLEFT", 2, -2)
   label:SetPoint("TOPRIGHT", -4, -2)
   label:SetWordWrap(true)
-end
-
-function UI.Button(parent, value, width, callback)
-  local button = CreateFrame("Button", nil, parent)
-  button:SetSize(width or 110, 26)
-  Paint(button, "BACKGROUND", {0.19, 0.22, 0.26, 1})
-  local hover = Paint(button, "HIGHLIGHT", {0.28, 0.32, 0.37, 0.75})
-  hover:SetBlendMode("BLEND")
-  local label = UI.NewLabel(button, value, 11, true)
-  label:SetPoint("CENTER")
-  label:SetJustifyH("CENTER")
-  button:SetFontString(label)
-  button:SetScript("OnClick", callback)
-  return button
 end
 
 local function Register(frame, label, path, ...)
@@ -471,131 +322,14 @@ local function AlignVisibleSliders()
   end
 end
 
-local function HideMenu()
-  if menu then menu:Hide() menu.activeAnchor = nil end
-end
-
-local function CursorWithin(frame)
-  if not frame or not frame:IsShown() then return false end
-  local left, right, top, bottom = frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom()
-  if not (left and right and top and bottom) then return false end
-  local x, y = GetCursorPosition()
-  local scale = UIParent:GetEffectiveScale()
-  x, y = x / scale, y / scale
-  return x >= left and x <= right and y >= bottom and y <= top
-end
-
-local function NewDropdown(parent, value, width, onClick)
-  local button = CreateFrame("Button", nil, parent)
-  button:SetSize(width or 170, 26)
-  Paint(button, "BACKGROUND", {0.19, 0.22, 0.26, 1})
-  local hover = Paint(button, "HIGHLIGHT", {0.28, 0.32, 0.37, 0.75})
-  hover:SetBlendMode("BLEND")
-  local arrowArea = CreateFrame("Frame", nil, button)
-  arrowArea:SetPoint("TOPRIGHT")
-  arrowArea:SetPoint("BOTTOMRIGHT")
-  arrowArea:SetWidth(26)
-  Paint(arrowArea, "BACKGROUND", {0.15, 0.18, 0.21, 1})
-  arrowArea:EnableMouse(false)
-  local arrow = arrowArea:CreateTexture(nil, "ARTWORK")
-  arrow:SetTexture(MEDIA .. "chevron_down")
-  arrow:SetSize(10, 6)
-  arrow:SetPoint("CENTER")
-  local label = UI.NewLabel(button, value, 11, true)
-  label:SetPoint("LEFT", 10, 0)
-  label:SetPoint("RIGHT", arrowArea, "LEFT", -4, 0)
-  label:SetJustifyH("LEFT")
-  button.SetValueText = function(_, text) label:SetText(text) end
-  button:SetScript("OnClick", onClick)
-  return button
-end
-
-local function ShowMenu(anchor, options, onSelect)
-  if menu and menu:IsShown() and menu.activeAnchor == anchor then HideMenu() return end
-  if not menu then
-    menu = CreateFrame("Frame", "VigilOptionsDropdown", window)
-    menu:SetFrameStrata("TOOLTIP")
-    Paint(menu, "BACKGROUND", {0.10, 0.12, 0.15, 0.98})
-    menu:SetScript("OnShow", function()
-      if type(UISpecialFrames) == "table" then UISpecialFrames[#UISpecialFrames + 1] = "VigilOptionsDropdown" end
-    end)
-    menu:SetScript("OnHide", function()
-      menu.activeAnchor = nil
-      if type(UISpecialFrames) == "table" then
-        for i = #UISpecialFrames, 1, -1 do
-          if UISpecialFrames[i] == "VigilOptionsDropdown" then table.remove(UISpecialFrames, i) end
-        end
-      end
-    end)
-    menu.scroller = CreateFrame("ScrollFrame", nil, menu)
-    menu.scroller:SetPoint("TOPLEFT", 4, -4)
-    menu.scroller:SetPoint("BOTTOMRIGHT", -4, 4)
-    menu.body = CreateFrame("Frame", nil, menu.scroller)
-    menu.scroller:SetScrollChild(menu.body)
-    menu.bar = MakeScrollbar(menu, menu.scroller)
-    menu.bar:SetPoint("TOPRIGHT", -5, -5)
-    menu.bar:SetPoint("BOTTOMRIGHT", -5, 5)
-    menu.items = {}
-    menu:SetScript("OnUpdate", function(self)
-      if not IsMouseButtonDown then return end
-      local pressed = IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")
-      if pressed and not self.mouseDown and not CursorWithin(self) and not CursorWithin(self.activeAnchor) then
-        HideMenu()
-      end
-      self.mouseDown = pressed
-    end)
-  end
-  HideMenu()
-  menu.activeAnchor = anchor
-  local visible = math.min(4, #options)
-  local overflow = #options > visible
-  menu.bar:SetOverflowEnabled(overflow)
-  menu:SetSize(170, visible * 28 + 8)
-  menu.scroller:ClearAllPoints()
-  menu.scroller:SetPoint("TOPLEFT", 4, -4)
-  menu.scroller:SetPoint("BOTTOMRIGHT", overflow and -18 or -4, 4)
-  menu.body:SetSize(overflow and 148 or 162, #options * 28)
-  menu:ClearAllPoints()
-  local roomBelow = anchor:GetBottom() - window:GetBottom()
-  if roomBelow < menu:GetHeight() + 4 then
-    menu:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 2)
-  else
-    menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
-  end
-  for index, option in ipairs(options) do
-    local item = menu.items[index]
-    if not item then
-      item = UI.Button(menu.body, option[2], 162, function() end)
-      item:SetPoint("TOPLEFT", 0, -(index - 1) * 28)
-      item:EnableMouseWheel(true)
-      item:SetScript("OnMouseWheel", menu.bar.Wheel)
-      menu.items[index] = item
-    end
-    item:SetWidth(overflow and 148 or 162)
-    item:SetText(option[2])
-    item:SetScript("OnClick", function() HideMenu() onSelect(option) end)
-    item:Show()
-  end
-  for index = #options + 1, #menu.items do menu.items[index]:Hide() end
-  menu.scroller:SetVerticalScroll(0)
-  menu.mouseDown = IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")) or false
-  menu:Show()
-  if menu.scroller.UpdateScrollChildRect then menu.scroller:UpdateScrollChildRect() end
-  menu.bar:Update()
-end
-
 function UI.Choice(label, path, options)
   local frame = UI.Row()
   local text = UI.NewLabel(frame, label)
   text:SetPoint("LEFT", 2, 0)
-  local function LabelFor(value)
-    for _, option in ipairs(options) do if option[1] == value then return option[2] end end
-    return tostring(value)
-  end
-  local button = NewDropdown(frame, LabelFor(PathGet(path)), 170, function(self)
-    ShowMenu(self, options, function(option)
-        PathSet(path, option[1])
-        self:SetValueText(LabelFor(option[1]))
+  local button = NewDropdown(frame, Widgets.ChoiceText(options, PathGet(path)), 170, function(self)
+    menu:Toggle(self, options, function(option)
+      PathSet(path, option[1])
+      self:SetValueText(option[2])
     end)
   end)
   button:SetPoint("RIGHT", -2, 0)
@@ -702,11 +436,11 @@ function UI.AccountAccent()
   local label = UI.NewLabel(frame, "Settings accent")
   label:SetPoint("LEFT", 2, 0)
   local button = NewDropdown(frame, "", 170, function(self)
-    ShowMenu(self, {{"amber", "Vigil Amber"}, {"class", "Auto Class"}}, function(option)
-        VigilDB.settingsUI.accent = option[1]
-        self:SetValueText(option[2])
-        ApplyAccent()
-        RH.ShowOptions("general")
+    menu:Toggle(self, {{"amber", "Vigil Amber"}, {"class", "Auto Class"}}, function(option)
+      VigilDB.settingsUI.accent = option[1]
+      self:SetValueText(option[2])
+      ApplyAccent()
+      RH.ShowOptions("general")
     end)
   end)
   button:SetValueText(VigilDB.settingsUI.accent == "class" and "Auto Class" or "Vigil Amber")
@@ -777,14 +511,7 @@ function UI.OrderRow(frame, list, key, label)
 end
 
 local function NativeEscape(enabled)
-  if type(UISpecialFrames) ~= "table" then return end
-  for i = #UISpecialFrames, 1, -1 do
-    if UISpecialFrames[i] == "VigilOptions" or UISpecialFrames[i] == "VigilOptionsDropdown" then
-      table.remove(UISpecialFrames, i)
-    end
-  end
-  if enabled then UISpecialFrames[#UISpecialFrames + 1] = "VigilOptions" end
-  if menu and menu:IsShown() then UISpecialFrames[#UISpecialFrames + 1] = "VigilOptionsDropdown" end
+  Widgets.SetWindowEscape("VigilOptions", enabled)
 end
 
 local function RememberOlderWindows()
@@ -935,6 +662,7 @@ local function CreateWindow()
   VigilDB.settingsUI = type(VigilDB.settingsUI) == "table" and VigilDB.settingsUI or {}
   if VigilDB.settingsUI.accent ~= "class" then VigilDB.settingsUI.accent = "amber" end
   window = CreateFrame("Frame", "VigilOptions", UIParent)
+  menu = Widgets.CreateMenu(window, "VigilOptionsDropdown")
   window:SetFrameStrata("DIALOG")
   window:SetMovable(true)
   window:SetResizable(true)
@@ -966,6 +694,8 @@ local function CreateWindow()
     self:SetText(RH.preview and "Stop Preview" or "Preview HUD")
   end)
   previewButton:SetPoint("RIGHT", close, "LEFT", -8, 0)
+  local cooldownButton = UI.Button(header, "Cooldown Manager", 140, function() RH.CDM.OpenEditor() end)
+  cooldownButton:SetPoint("RIGHT", previewButton, "LEFT", -8, 0)
   local sidebar = CreateFrame("Frame", nil, window)
   sidebar:SetPoint("TOPLEFT", 0, -46)
   sidebar:SetPoint("BOTTOMLEFT", 0, 0)
@@ -1035,8 +765,7 @@ local function CreateWindow()
     if previewButton then previewButton:SetText("Preview HUD") end
   end)
   window:SetScript("OnKeyDown", function(self, key)
-    if key == "ESCAPE" and menu and menu:IsShown() then
-      HideMenu()
+    if key == "ESCAPE" and Widgets.DismissDropdown() then
       if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, false) end
       return
     end
