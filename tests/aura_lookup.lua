@@ -15,7 +15,8 @@ C_UnitAuras = {
 AuraUtil = {FindAuraByName = function() return nil end}
 
 local RH = {
-  supported = true, isMage = true, class = "MAGE", CDM = {}, db = {cooldown = {showSwipe = true, showNumbers = true}},
+  supported = true, isMage = true, class = "MAGE", CDM = {},
+  db = {cooldown = {showSwipe = true, showNumbers = true, essentialSize = 36}},
   Safe = function(fn, ...) local ok, a, b, c, d, e, f = pcall(fn, ...); if ok then return a, b, c, d, e, f end end,
   Plain = function(value) return value end,
   IsSecret = function() return false end,
@@ -23,6 +24,7 @@ local RH = {
   Message = function(text) messages[#messages + 1] = text end,
   On = function() end, AddRefresh = function() end,
 }
+assert(loadfile("CooldownModel.lua"))("Vigil", RH)
 assert(loadfile("CooldownAura.lua"))("Vigil", RH)
 assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
 
@@ -32,9 +34,27 @@ local function Frame()
     SetCooldown = function(self, start, duration) self.start, self.duration = start, duration end,
     SetDrawSwipe = function() end, SetHideCountdownNumbers = function() end,
   }
-  return {spell = 122, cooldown = cooldown,
+  return {spell = 122, cooldown = cooldown, regions = {},
     texture = {SetVertexColor = function() end, SetDesaturated = function() end},
-    SetAlpha = function(self, alpha) self.alpha = alpha end}
+    SetAlpha = function(self, alpha) self.alpha = alpha end,
+    CreateTexture = function(self)
+      local texture = {SetPoint = function() end, SetSize = function() end, SetAtlas = function() end,
+        SetWidth = function() end, SetHeight = function() end,
+        SetColorTexture = function(region, ...) region.color = {...} end,
+        SetShown = function(region, shown) region.shown = shown end}
+      function texture:CreateAnimationGroup()
+        return {SetLooping = function() end,
+          Play = function() self.animating = true end, Stop = function() self.animating = false end,
+          CreateAnimation = function()
+            return {SetTarget = function() end, SetDuration = function() end, SetFlipBookRows = function() end,
+              SetFlipBookColumns = function() end, SetFlipBookFrames = function() end,
+              SetFlipBookFrameWidth = function() end, SetFlipBookFrameHeight = function() end}
+          end}
+      end
+      self.overlay = texture
+      self.regions[#self.regions + 1] = texture
+      return texture
+    end}
 end
 
 for _, case in ipairs({{base = 122, aura = 122, rank = 10230},
@@ -63,5 +83,61 @@ assert(otherCaster.cdmAuraActive, "Any must accept another caster")
 entry.auraKind = "buff"
 RH.CDM.UpdateAura(otherCaster)
 assert(not otherCaster.cdmAuraActive, "Buff tracking must reject a debuff")
+
+local glowIcon = Frame()
+local glowEntry = {row = "essential", mode = "aura", spellID = 118, auraID = 118, unit = "target",
+  auraKind = "debuff", caster = "any", hideAbsent = false, actionGlow = true}
+RH.CDM.TrackAura(glowIcon, glowEntry)
+assert(glowIcon.overlay and glowIcon.overlay.shown and glowIcon.overlay.animating,
+  "an active Essential aura must show a looping glow in the Lua renderer")
+now = 120
+RH.CDM.UpdateAura(glowIcon)
+assert(not glowIcon.overlay.shown and not glowIcon.overlay.animating and glowIcon.alpha == 0.4,
+  "an expired aura must leave only the dim slot")
+RH.preview = true
+RH.CDM.UpdateAura(glowIcon)
+assert(glowIcon.overlay.shown and glowIcon.overlay.animating, "the simulated aura should glow in preview")
+RH.CDM.UntrackAura(glowIcon)
+assert(not glowIcon.overlay.shown and not glowIcon.overlay.animating,
+  "a reusable icon must stop glowing when it stops tracking the aura")
+
+RH.preview = false
+now = 117
+glowEntry.timerAlert = true
+glowEntry.timerAlertEffect = "actionGlow"
+RH.CDM.TrackAura(glowIcon, glowEntry)
+assert(not glowIcon.overlay.shown, "the alert must suppress the full-duration glow above the threshold")
+now = 118
+RH.CDM.UpdateAura(glowIcon)
+assert(glowIcon.overlay.shown and glowIcon.overlay.animating, "the aura must glow at two seconds remaining")
+auraByID[12826].expirationTime = 138
+RH.CDM.UpdateAura(glowIcon)
+assert(not glowIcon.overlay.shown, "refreshing above the threshold must clear the alert")
+now = 137
+RH.CDM.UpdateAura(glowIcon)
+assert(glowIcon.overlay.shown, "the refreshed aura must alert again")
+now = 138
+RH.CDM.UpdateAura(glowIcon)
+assert(not glowIcon.overlay.shown and glowIcon.alpha == 0.4, "the dim placeholder must not alert")
+RH.CDM.UntrackAura(glowIcon)
+
+local borderIcon = Frame()
+local function ShowsRedBorder(frame)
+  for _, region in ipairs(frame.regions) do
+    if region.shown and region.color and region.color[1] == 1 and region.color[2] == 0
+      and region.color[3] == 0 and region.color[4] == 1 then return true end
+  end
+  return false
+end
+now = 136
+glowEntry.timerAlertEffect = nil
+glowEntry.timerAlertSeconds = 1.5
+RH.CDM.TrackAura(borderIcon, glowEntry)
+assert(not ShowsRedBorder(borderIcon), "the red border should wait for the configured threshold")
+now = 136.5
+RH.CDM.UpdateAura(borderIcon)
+assert(ShowsRedBorder(borderIcon), "Border should show a red outline independently of normal styling")
+RH.CDM.UntrackAura(borderIcon)
+assert(not ShowsRedBorder(borderIcon), "untracking must clear the red border")
 
 print("PASS: direct spell ID lookup restores Frost Nova and Polymorph across ranks")

@@ -11,6 +11,9 @@ RH.previewIcon = RH.isRogue and "Interface\\Icons\\Ability_Rogue_Eviscerate"
   or RH.isMage and "Interface\\Icons\\Spell_Frost_FrostBolt02"
   or "Interface\\Icons\\Ability_Druid_CatForm"
 
+local auraBorderColors = {target = {0, 0, 0, 1}, focus = {0, 0, 0, 1},
+  player = {0, 0, 0, 1}, pet = {0, 0, 0, 1}}
+
 RH.defaults = {
   styleVersion = 2,
   enabled = true,
@@ -63,8 +66,7 @@ RH.defaults = {
   },
   cooldown = {
     essentialSize = 36, essentialGap = 2, utilitySize = 28, utilityGap = 2,
-    auraBorderColors = {target = {0, 0, 0, 1}, focus = {0, 0, 0, 1},
-      player = {0, 0, 0, 1}, pet = {0, 0, 0, 1}},
+    auraBorderColors = auraBorderColors,
     essential = true, utility = true,
     showSwipe = true, showNumbers = true, desaturate = true,
     dimUnusable = true, outOfRange = true, hideReady = false,
@@ -118,6 +120,7 @@ local mageDefaults = {
   },
   cooldown = {
     essentialSize = 36, essentialGap = 2, utilitySize = 28, utilityGap = 2,
+    auraBorderColors = auraBorderColors,
     essential = true, utility = true,
     showSwipe = true, showNumbers = true, desaturate = true,
     dimUnusable = true, outOfRange = true, hideReady = false,

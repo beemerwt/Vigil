@@ -1,21 +1,44 @@
 -- Run from the Vigil directory with: luajit tests/native_aura.lua
 local created = {}
 local events = {}
+local now = 100
+local private = {}
+local secretValues = {}
+local function Secret(value)
+  local token = setmetatable({}, {
+    __lt = function() error("Lua cannot compare a secret value") end,
+    __sub = function() error("Lua cannot calculate with a secret value") end,
+  })
+  secretValues[token] = value
+  return token
+end
+GetTime = function() return now end
 local layoutTemplate = "DisableUntrustedLayoutScriptsTemplate"
-local enforceLayoutRestrictions, failVisibleAnchor
+local enforceLayoutRestrictions, failVisibleAnchor, restrictAlertChanges, failAlertAnchor
+local deferAuraGroups, rejectDurationBinding
 local function Frame(kind, template)
-  local frame = {kind = kind, template = template, groups = {}, slots = {}}
+  local frame = {kind = kind, template = template, groups = {}, slots = {}, regions = {}, scripts = {}}
   local methods = {
-    SetScript = function() end, Hide = function(self) self.hidden = true end,
+    RegisterEvent = function() end, GetEffectiveScale = function() return 1 end,
+    SetBlendMode = function() end, SetTexCoord = function() end,
+    SetFont = function() end, SetTextColor = function() end,
+    SetJustifyH = function() end, SetWordWrap = function() end,
+    SetClipsChildren = function(self, value) self.clipsChildren = value end,
+    GetFrameLevel = function() return 1 end, SetFrameLevel = function() end,
+    SetScript = function(self, name, fn) self.scripts[name] = fn end, Hide = function(self) self.hidden = true end,
     Show = function(self) self.hidden = false end,
     SetEnabled = function(self, value) self.enabled = value end,
     SetAuraProcessingPolicy = function() end,
     SetSize = function(self, width, height) self.width, self.height = width, height end,
     SetWidth = function(self, width) self.width = width end,
     SetAllPoints = function() end,
-    ClearAllPoints = function(self) self.anchor = nil end,
+    ClearAllPoints = function(self) self.anchor, self.points = nil, nil end,
     SetPoint = function(self, point, relative, relativePoint, x, y)
-      if enforceLayoutRestrictions then
+      if failAlertAnchor and self.kind == "Frame" and relative and relative.kind == "AuraContainer"
+        and x == 0 and y == 0 then
+        error("simulated alert anchor rejection")
+      end
+      if enforceLayoutRestrictions and relative then
         if relative.restrictedLayout and not (self.template and self.template:find(layoutTemplate, 1, true)) then
           error("Frame:SetPoint(): Anchoring disallowed: UntrustedLayoutScriptExecution")
         end
@@ -25,6 +48,8 @@ local function Frame(kind, template)
         end
       end
       self.anchor = {point, relative, relativePoint, x or 0, y or 0}
+      self.points = self.points or {}
+      self.points[point] = self.anchor
     end,
     SetParent = function(self, parent) self.parent = parent end,
     SetUnit = function(self, unit) self.unit = unit end,
@@ -32,25 +57,82 @@ local function Frame(kind, template)
     GetParent = function(self) return self.parent end,
     EnableMouse = function() end, SetIcon = function(self, icon) self.icon = icon end,
     SetTexture = function(self, icon) self.icon = icon end,
-    SetVertexColor = function() end, SetDesaturated = function() end, Clear = function() end,
-    SetCooldown = function() end,
-    SetAlpha = function(self, alpha) self.alpha = alpha end,
-    SetShown = function(self, shown) self.hidden = not shown end,
+    SetColorTexture = function(self, ...) self.color = {...} end,
+    SetHeight = function(self, height) self.height = height end,
+    SetVertexColor = function(self, ...) self.tint = {...} end, SetDesaturated = function() end,
+    Clear = function(self) self.cooldownDuration = nil end,
+    SetCooldown = function(self, _, duration) self.cooldownDuration = duration end,
+    SetAlpha = function(self, alpha)
+      if self.rejectAlertAlpha then
+        self.rejectedAlphaWrites = (self.rejectedAlphaWrites or 0) + 1
+        error("simulated unsupported alert alpha update")
+      end
+      local owner = self
+      while owner do
+        assert(not owner.forbidAddonAccess, "cannot call SetAlpha on a forbidden aura object")
+        owner = owner.parent
+      end
+      if secretValues[alpha] ~= nil then alpha = secretValues[alpha] end
+      self.alpha = alpha
+    end,
+    SetShown = function(self, shown)
+      assert(not restrictAlertChanges or not (self.atlas or self.color),
+        "combat alert updates must not change artwork visibility")
+      self.hidden = not shown
+    end,
     SetFlowLayoutAxis = function() end,
     SetFlowLayoutAnchorPoint = function() end,
     SetFlowLayoutGrowthDirection = function() end,
     SetFlowLayoutPadding = function() end,
     SetFlowLayoutMaximumLineSize = function() end,
     SetDurationCooldown = function(self, cooldown) self.durationCooldown = cooldown end,
-    CreateTexture = function() return {} end,
+    SetDurationText = function(self, text, options)
+      assert(not self.forbidAddonAccess and not rejectDurationBinding, "simulated duration binding refusal")
+      self.durationBinding = {text = text, options = options}
+    end,
+    CreateFontString = function(self)
+      local region = Frame("FontString")
+      region.parent = self
+      return region
+    end,
+    CreateTexture = function(self)
+      local region = Frame("Texture")
+      self.regions[#self.regions + 1] = region
+      return region
+    end,
+    SetAtlas = function(self, atlas) self.atlas = atlas end,
+    CreateAnimationGroup = function(self)
+      local group = {
+        SetLooping = function(self, loop) self.loop = loop end,
+        Play = function(group)
+          assert(not restrictAlertChanges or not self.atlas, "combat alert updates must not start artwork animations")
+          group.playing = true
+        end,
+        Stop = function(group)
+          assert(not restrictAlertChanges or not self.atlas, "combat alert updates must not stop artwork animations")
+          group.playing = false
+        end,
+        CreateAnimation = function()
+          return {SetTarget = function() end, SetDuration = function() end, SetFlipBookColumns = function() end,
+            SetFlipBookRows = function() end, SetFlipBookFrames = function() end,
+            SetFlipBookFrameWidth = function() end, SetFlipBookFrameHeight = function() end}
+        end,
+      }
+      self.animation = group
+      return group
+    end,
+    AddAuraShownAnimation = function(self, animation) self.auraAnimation = animation end,
     AddAuraGroup = function(self, key, filter, options)
       local button = Frame("AuraButton")
+      button.parent = self
       self.groups[key] = {filter = filter, options = options, button = button}
-      options.initializeFrame(button)
+      if not deferAuraGroups then options.initializeFrame(button) end
     end,
     AddAuraSlot = function(self, key, filter, options)
-      self.slots[key] = {filter = filter, options = options}
-      options.initializeFrame(Frame("AuraButton"))
+      local button = Frame("AuraButton")
+      button.parent = self
+      self.slots[key] = {filter = filter, options = options, button = button}
+      options.initializeFrame(button)
     end,
   }
   return setmetatable(frame, {__index = methods})
@@ -63,7 +145,11 @@ CreateFrame = function(kind, _, parent, template)
 end
 CustomAuraContainerAuraProcessingPolicy = {None = 0}
 AnchorUtil = {FlowLayoutAxis = {Horizontal = 1}, FlowDirection = {Left = 1, Right = 2, Down = 3}}
-C_UnitAuras = {}
+local targetAuras = {}
+C_UnitAuras = {GetUnitAuras = function(unit, filter)
+  if unit == "target" and filter == "HARMFUL|PLAYER" then return targetAuras end
+  return {}
+end}
 local RH = {
   supported = true, isMage = true, preview = false, CDM = {}, hud = Frame("HUD"),
   db = {width = 240, style = {}, cooldown = {showSwipe = true, showNumbers = true,
@@ -74,18 +160,345 @@ local RH = {
     if id == 122 or id == 865 or id == 6131 or id == 10230 then return {name = "Frost Nova"} end
     if id == 118 or id == 12824 or id == 12825 or id == 12826 then return {name = "Polymorph"} end
   end,
-  Plain = function(value) return value end,
+  Plain = function(value)
+    if value ~= private and secretValues[value] == nil then return value end
+  end,
+  IsSecret = function(value) return value == private or secretValues[value] ~= nil end,
+  Safe = function(fn, ...) local ok, a, b = pcall(fn, ...); if ok then return a, b end end,
   On = function(event, fn)
     events[event] = events[event] or {}
     events[event][#events[event] + 1] = fn
   end, AddRefresh = function() end,
 }
+assert(loadfile("CooldownModel.lua"))("Vigil", RH)
 assert(loadfile("CooldownAura.lua"))("Vigil", RH)
 assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
 
 local row = {holder = Frame("row")}
 local nova = {spellID = 122, auraID = 122, unit = "target", auraKind = "debuff", caster = "mine"}
 local poly = {spellID = 118, auraID = 118, unit = "target", auraKind = "debuff", caster = "any"}
+local function ShowAura(button, active)
+  button:SetShown(active)
+  local animation = button.auraAnimation
+  -- The native button controls its registered animation inside the client.
+  if animation then animation.playing = active end
+end
+
+local function HasActionGlow(button)
+  if button.hidden then return false end
+  for _, texture in ipairs(button.regions) do
+    local animation = texture.animation
+    if texture.atlas == "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+      and animation and animation.playing and animation.loop == "REPEAT" then return true end
+  end
+  return false
+end
+
+local actionGlow = {row = "essential", mode = "aura", spellID = 122, actionGlow = true}
+local glowRow = {holder = Frame("essential")}
+RH.CDM.SetEssentialFlow(glowRow, {{entry = actionGlow}}, 36, 2)
+local glowMember = glowRow.essentialFlow.members[1]
+local button = glowMember.visibleAura.groups.Vigil.button
+ShowAura(button, true)
+assert(HasActionGlow(button), "an active Essential aura must show Action Glow")
+assert(not glowMember.shadowAura.groups.Vigil.button.auraAnimation, "the layout-only button must not glow")
+ShowAura(button, false)
+assert(not HasActionGlow(button), "Action Glow must stop when the hidden-slot aura goes away")
+actionGlow.actionGlow = false
+RH.CDM.SetEssentialFlow(glowRow, {{entry = actionGlow}}, 36, 2)
+ShowAura(glowRow.essentialFlow.members[1].visibleAura.groups.Vigil.button, true)
+assert(not HasActionGlow(glowRow.essentialFlow.members[1].visibleAura.groups.Vigil.button),
+  "clearing Action Glow must remove it even when the aura is active")
+
+local dimIcon = Frame("icon")
+actionGlow.hideAbsent = false
+RH.CDM.TrackNativeAuraSlot(dimIcon, actionGlow, 36)
+actionGlow.actionGlow = true
+RH.CDM.TrackNativeAuraSlot(dimIcon, actionGlow, 36)
+local activeIcon = dimIcon.nativeAuraSlot.slots.Vigil.button
+ShowAura(activeIcon, true)
+assert(HasActionGlow(activeIcon), "enabling Action Glow must light the active aura over a dim slot")
+ShowAura(activeIcon, false)
+assert(not dimIcon.hidden and not HasActionGlow(activeIcon) and not HasActionGlow(dimIcon),
+  "the dim placeholder remains visible without a glow")
+actionGlow.row = "utility"
+RH.CDM.TrackNativeAuraSlot(dimIcon, actionGlow, 36)
+activeIcon = dimIcon.nativeAuraSlot.slots.Vigil.button
+ShowAura(activeIcon, true)
+assert(not HasActionGlow(activeIcon), "an active Utility aura must not show Action Glow")
+
+local function AdvanceTime(time, elapsed)
+  now = time
+  for _, frame in ipairs(created) do
+    if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, elapsed or 0.2) end
+  end
+end
+
+local function AlertAtIcon(frame, icon)
+  local container = icon.parent
+  if icon.kind ~= "AuraButton" or not container or not frame.anchor then return false end
+  if container.slots.Vigil then return frame.anchor[2] == container.parent end
+  return frame.anchor[2] == container
+end
+
+local function ShowsAlertBorder(icon)
+  local function HasRedEdge(frame)
+    for _, region in ipairs(frame.regions) do
+      if region.color and region.color[1] == 1 and region.color[2] == 0
+        and region.color[3] == 0 and not region.hidden and region.alpha ~= 0 then return true end
+    end
+    return false
+  end
+  if HasRedEdge(icon) then return true end
+  for _, frame in ipairs(created) do
+    if AlertAtIcon(frame, icon) and not frame.hidden and frame.alpha ~= 0 and HasRedEdge(frame) then return true end
+  end
+  return false
+end
+
+local function ShowsAlertGlow(icon)
+  for _, frame in ipairs(created) do
+    if AlertAtIcon(frame, icon) and not frame.hidden and frame.alpha ~= 0 then
+      for _, region in ipairs(frame.regions) do
+        if region.atlas == "UI-HUD-ActionBar-Proc-Loop-Flipbook" and not region.hidden
+          and region.animation.playing then return true end
+      end
+    end
+  end
+  return false
+end
+
+local function SetNativeRemaining(button, remaining)
+  ShowAura(button, remaining ~= nil)
+  local binding = button.durationBinding
+  if not binding then return end
+  local component = binding.options.textFormat.components[1]
+  assert(component.property == Enum.DurationTextBindingProperty.RemainingDuration)
+  local text = ""
+  if remaining == 0 then
+    local settings = binding.options.binding
+    text = settings and settings.expiredText or "0"
+  elseif remaining then
+    for _, point in ipairs(component.formatter.breakpoints) do
+      if remaining < point.threshold then break end
+      text = point.format
+    end
+  end
+  -- The engine updates layout from the bound text, outside addon Lua.
+  binding.text.width = #text * 48
+end
+
+local function NativeAlertVisible(button, effect)
+  if not button.parent.enabled then return false end
+  local owner = button
+  while owner do
+    if owner.hidden or owner.alpha == 0 then return false end
+    owner = owner.parent
+  end
+  for _, art in ipairs(created) do
+    local clip = art.parent
+    local left = clip and clip.points and clip.points.LEFT
+    local right = clip and clip.points and clip.points.RIGHT
+    if clip and clip.parent == button and clip.clipsChildren and not clip.hidden and left and right
+      and left[2] == right[2] and (left[2].width or 0) > 0 then
+      for _, texture in ipairs(art.regions) do
+        if effect == "border" and texture.color and texture.color[1] == 1 and not texture.hidden then return true end
+        if effect == "actionGlow" and texture.atlas == "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+          and texture.animation.playing then return true end
+      end
+    end
+  end
+  return false
+end
+
+local function EnableNativeAlertAPI()
+  Enum = {DurationTextBindingProperty = {RemainingDuration = 1}, LuaCurveType = {Step = 1}}
+  C_StringUtil = {CreateNumericRuleFormatter = function()
+    return {SetBreakpoints = function(self, points) self.breakpoints = points end}
+  end}
+  C_CurveUtil = {CreateColorCurve = function()
+    return {SetType = function() end, AddPoint = function() end}
+  end}
+  C_DurationUtil = {CreateDurationTextBinding = function()
+    return {SetExpiredText = function(self, text) self.expiredText = text end,
+      SetZeroDurationText = function() end, SetUpdateInterval = function() end}
+  end}
+  CreateColor = function(...) return {...} end
+end
+
+do
+  EnableNativeAlertAPI()
+  local entry = {row = "essential", mode = "aura", spellID = 1822, timerAlert = true,
+    timerAlertSeconds = 2.5, timerAlertEffect = "actionGlow", hideAbsent = false}
+  local icon = Frame("icon")
+  RH.CDM.TrackNativeAuraSlot(icon, entry, 36)
+  local button = icon.nativeAuraSlot.slots.Vigil.button
+  button.forbidAddonAccess = true
+  targetAuras = private
+  local getAuras = C_UnitAuras.GetUnitAuras
+  local scans = 0
+  C_UnitAuras.GetUnitAuras = function(...) scans = scans + 1 return getAuras(...) end
+  SetNativeRemaining(button, 2.5)
+  AdvanceTime(100)
+  assert(button.durationCooldown == button.cooldown and NativeAlertVisible(button, "actionGlow"),
+    "Rake must show Action Glow at 2.5 seconds while its aura data is unavailable")
+  for _, handler in ipairs(events.UNIT_AURA) do handler(nil, "target") end
+  assert(scans == 0, "a bound native alert must never poll aura data")
+  SetNativeRemaining(button, 2.5001)
+  assert(not NativeAlertVisible(button, "actionGlow"), "a refresh above the threshold must close the clip")
+  SetNativeRemaining(button, 0)
+  assert(not NativeAlertVisible(button, "actionGlow"), "expiry must close the clip before the aura button hides")
+  SetNativeRemaining(button, nil)
+  assert(not NativeAlertVisible(button, "actionGlow"), "losing the aura must leave the dim slot unlit")
+  SetNativeRemaining(button, 2)
+  entry.timerAlertEffect = "border"
+  entry.timerAlertSeconds = 1.25
+  RH.CDM.TrackNativeAuraSlot(icon, entry, 36)
+  local borderButton = icon.nativeAuraSlot.slots.Vigil.button
+  SetNativeRemaining(borderButton, 2)
+  assert(not NativeAlertVisible(borderButton, "border") and not NativeAlertVisible(button, "actionGlow"),
+    "changing Timer Alert must retire the old glow and use the new threshold")
+  SetNativeRemaining(borderButton, 1.25)
+  assert(NativeAlertVisible(borderButton, "border"), "the fixed aura slot must also support native Border")
+  C_UnitAuras.GetUnitAuras = getAuras
+  RH.CDM.ClearNativeAuraSlot(icon)
+  Enum, C_StringUtil, C_CurveUtil, C_DurationUtil, CreateColor = nil, nil, nil, nil, nil
+  targetAuras = {}
+end
+
+do
+  EnableNativeAlertAPI()
+  local entry = {row = "essential", mode = "aura", spellID = 1822, timerAlert = true,
+    timerAlertSeconds = 2.5, timerAlertEffect = "border"}
+  local flow = {holder = Frame("essential")}
+  deferAuraGroups = true
+  RH.CDM.SetEssentialFlow(flow, {{entry = entry}}, 36, 2)
+  deferAuraGroups = false
+  local member = flow.essentialFlow.members[1]
+  local group, shadow = member.visibleAura.groups.Vigil, member.shadowAura.groups.Vigil
+  group.options.initializeFrame(group.button)
+  shadow.options.initializeFrame(shadow.button)
+  SetNativeRemaining(group.button, 2.5)
+  assert(NativeAlertVisible(group.button, "border"),
+    "a deferred flow icon must show its native Border at the threshold")
+  assert(not shadow.button.durationBinding, "the layout-only aura must never own a duration alert")
+  entry.timerAlertEffect = "actionGlow"
+  RH.CDM.SetEssentialFlow(flow, {{entry = entry}}, 36, 2)
+  local glowButton = flow.essentialFlow.members[1].visibleAura.groups.Vigil.button
+  SetNativeRemaining(glowButton, 2)
+  assert(NativeAlertVisible(glowButton, "actionGlow") and not NativeAlertVisible(group.button, "border"),
+    "the flow must also support native Action Glow after changing effects")
+  RH.CDM.SetEssentialFlow(flow, {}, 36, 2)
+  assert(not NativeAlertVisible(glowButton, "actionGlow"), "retiring the native flow must hide its alert")
+  Enum, C_StringUtil, C_CurveUtil, C_DurationUtil, CreateColor = nil, nil, nil, nil, nil
+end
+
+do
+  EnableNativeAlertAPI()
+  local flow = {holder = Frame("essential")}
+  local entry = {row = "essential", mode = "aura", spellID = 1822, timerAlert = true}
+  rejectDurationBinding = true
+  RH.CDM.SetEssentialFlow(flow, {{entry = entry}}, 36, 2)
+  rejectDurationBinding = false
+  local icon = flow.essentialFlow.members[1].visibleAura.groups.Vigil.button
+  ShowAura(icon, true)
+  targetAuras = {{spellId = 1822, expirationTime = 102}}
+  AdvanceTime(100)
+  assert(icon.durationCooldown == icon.cooldown and ShowsAlertBorder(icon) and not NativeAlertVisible(icon, "border"),
+    "a rejected native binding must leave the countdown and usable fallback intact")
+  targetAuras = private
+  for _, handler in ipairs(events.UNIT_AURA) do handler(nil, "target") end
+  assert(not ShowsAlertBorder(icon), "the fallback must clear when aura timing is lost")
+  RH.CDM.SetEssentialFlow(flow, {}, 36, 2)
+  Enum, C_StringUtil, C_CurveUtil, C_DurationUtil, CreateColor = nil, nil, nil, nil, nil
+  targetAuras = {}
+  print("PASS: native Timer Alerts without readable aura data and fallback after binding refusal")
+end
+
+local alertEntry = {row = "essential", mode = "aura", spellID = 122, timerAlert = true, actionGlow = true}
+RH.CDM.SetEssentialFlow(glowRow, {{entry = alertEntry}}, 36, 2)
+local alertIcon = glowRow.essentialFlow.members[1].visibleAura.groups.Vigil.button
+ShowAura(alertIcon, true)
+alertIcon.forbidAddonAccess = true
+local flowAlertIcon = alertIcon
+for _, handler in ipairs(events.UNIT_AURA) do handler(nil, "target") end
+assert(not ShowsAlertBorder(alertIcon), "no timing must leave the native alert clear")
+targetAuras = {{spellId = 122, expirationTime = 110}}
+AdvanceTime(107)
+assert(not ShowsAlertBorder(alertIcon) and not HasActionGlow(alertIcon), "native alerts must wait for the threshold")
+restrictAlertChanges = true
+AdvanceTime(108, 0.016)
+assert(ShowsAlertBorder(alertIcon), "a timed native aura must show Border at the threshold")
+targetAuras[1].expirationTime = private
+AdvanceTime(109)
+restrictAlertChanges = false
+assert(not ShowsAlertBorder(alertIcon) and not alertIcon.hidden and alertIcon.durationCooldown,
+  "private timing must clear the effect while leaving the native aura displayed")
+
+alertEntry.hideAbsent = false
+RH.CDM.TrackNativeAuraSlot(dimIcon, alertEntry, 36)
+alertIcon = dimIcon.nativeAuraSlot.slots.Vigil.button
+ShowAura(alertIcon, true)
+alertIcon.forbidAddonAccess = true
+targetAuras[1].expirationTime = 110
+AdvanceTime(109)
+assert(ShowsAlertBorder(alertIcon) and not ShowsAlertBorder(dimIcon), "Border belongs on the active aura over a dim slot")
+AdvanceTime(110)
+assert(not ShowsAlertBorder(alertIcon), "the native alert must clear at expiration")
+
+local rejectedOverlay
+for _, frame in ipairs(created) do
+  if AlertAtIcon(frame, alertIcon) and frame.parent == dimIcon then rejectedOverlay = frame end
+end
+assert(rejectedOverlay, "the dim slot must have its own alert overlay")
+rejectedOverlay.rejectAlertAlpha = true
+targetAuras[1].expirationTime = 112
+for _, handler in ipairs(events.UNIT_AURA) do handler(nil, "target") end
+assert(not ShowsAlertBorder(alertIcon) and ShowsAlertBorder(flowAlertIcon),
+  "an unavailable alert must not interrupt an independent alert on the same unit")
+AdvanceTime(110.5)
+assert(rejectedOverlay.rejectedAlphaWrites == 1, "an unavailable alert must stop retrying rejected alpha writes")
+
+alertEntry.timerAlertEffect = "actionGlow"
+targetAuras[1].expirationTime = 111
+RH.CDM.TrackNativeAuraSlot(dimIcon, alertEntry, 36)
+local glowAlertIcon = dimIcon.nativeAuraSlot.slots.Vigil.button
+ShowAura(glowAlertIcon, true)
+glowAlertIcon.forbidAddonAccess = true
+restrictAlertChanges = true
+AdvanceTime(110)
+assert(ShowsAlertGlow(glowAlertIcon) and not ShowsAlertBorder(glowAlertIcon),
+  "switching to Action Glow must show the selected effect on the native icon")
+AdvanceTime(111)
+assert(not ShowsAlertGlow(glowAlertIcon), "Action Glow must clear at expiration in combat")
+restrictAlertChanges = false
+targetAuras[1].expirationTime = 113
+AdvanceTime(112)
+assert(ShowsAlertGlow(glowAlertIcon), "a refreshed aura must be able to alert again")
+alertEntry.timerAlert = false
+RH.CDM.TrackNativeAuraSlot(dimIcon, alertEntry, 36)
+local restoredIcon = dimIcon.nativeAuraSlot.slots.Vigil.button
+ShowAura(restoredIcon, true)
+assert(HasActionGlow(restoredIcon) and not ShowsAlertGlow(glowAlertIcon),
+  "turning off the alert must restore the previous full-duration glow")
+
+do
+  local unsupportedRow = {holder = Frame("essential")}
+  local entry = {row = "essential", mode = "aura", spellID = 1822, timerAlert = true}
+  failAlertAnchor = true
+  RH.CDM.SetEssentialFlow(unsupportedRow, {{entry = entry}}, 36, 2)
+  failAlertAnchor = false
+  local container = unsupportedRow.essentialFlow.members[1].visibleAura
+  local icon = container.groups.Vigil.button
+  ShowAura(icon, true)
+  targetAuras = {{spellId = 1822, expirationTime = 113}}
+  AdvanceTime(112)
+  assert(container.enabled and not icon.hidden and icon.durationCooldown == icon.cooldown and not ShowsAlertBorder(icon),
+    "a rejected alert anchor must leave the native aura and countdown active")
+  RH.CDM.SetEssentialFlow(unsupportedRow, {}, 36, 2)
+  targetAuras = {}
+end
+
 RH.CDM.SetNativeAuraGroups(row, {nova, poly}, 36, 4, 200, "up")
 assert(#row.nativeContainers == 1, "same-unit auras must share a dynamic container")
 local container = row.nativeContainers[1]
@@ -211,6 +624,7 @@ local cfg = RH.db.cooldown
 cfg.essential, cfg.utility = true, true
 cfg.essentialSize, cfg.essentialGap, cfg.utilitySize, cfg.utilityGap = 36, 2, 28, 2
 cfg.readyAlpha = 1
+local modelEntries = RH.CDM.Entries
 RH.CDM.Entries = function(which)
   if which == "utility" then return {{spellID = 1459, mode = "cooldown"}}, "ready" end
   return {
@@ -278,3 +692,351 @@ assert(mageRow.holder.hidden and #mageRow.essentialFlow.members == 0,
   "disabling Essentials must retire its flow and hide the row")
 
 print("PASS: native auras, mixed Mage Essentials layout, and anchor failure recovery")
+
+-- Replay game events and measure the visible Druid row against the HUD center.
+events = {PLAYER_TARGET_CHANGED = events.PLAYER_TARGET_CHANGED}
+RH.CDM.SetEssentialFlow = setEssentialFlow
+RH.isMage, RH.isDruid = false, true
+RH.UpdateResources = nil
+RH.hud = Frame("HUD")
+local safe = RH.Safe
+RH.Safe = function(fn, ...) return fn(...) end
+RH.Knows = function() return true end
+RH.Style.Text = function() end
+RH.NewText = function() return {SetPoint = function() end} end
+RH.NewIcon = function(parent, size, template)
+  local icon = CreateFrame("DruidSpellIcon", nil, parent, template)
+  icon:SetSize(size, size)
+  icon.texture = Frame("Texture")
+  return icon
+end
+RH.LayoutHUD = function()
+  RH.cooldownRows.essential:SetPoint("TOP", RH.hud, "TOP")
+end
+local modelConfig = RH.CDM.CurrentConfig
+local druidEntries = {{spellID = 770, mode = "cooldown"}}
+RH.CDM.Entries = function(which)
+  if which == "utility" then return {}, "ready" end
+  return druidEntries, "ready"
+end
+RH.CDM.CurrentConfig = function() return {nativeOverrides = {}} end
+cfg.essential = true
+
+local formID = 0
+GetShapeshiftFormID = function() return formID end
+Enum = {PowerType = {Energy = 3, Rage = 1}}
+
+assert(loadfile("Druid/Forms.lua"))("Vigil", RH)
+assert(loadfile("Druid/Cooldowns.lua"))("Vigil", RH)
+
+local function Fire(event)
+  for _, handler in ipairs(events[event]) do handler() end
+end
+
+local function AnchorOffset(point, width)
+  if point:find("LEFT", 1, true) then return 0 end
+  if point:find("RIGHT", 1, true) then return width end
+  return width / 2
+end
+
+local function DruidX(frame, point)
+  if frame == RH.hud then return 0 end
+  local anchor = assert(frame.anchor, "visible frame must have an anchor")
+  return DruidX(anchor[2], anchor[3]) + anchor[4]
+    + AnchorOffset(point, frame.width) - AnchorOffset(anchor[1], frame.width)
+end
+
+local firstDruidFrame = #created + 1
+local function AssertDruidCentered(label, expectedCount)
+  local left, right = math.huge, -math.huge
+  local count = 0
+  for index = firstDruidFrame, #created do
+    local frame = created[index]
+    local group = frame.groups.Vigil
+    local visibleAura = frame.enabled and group and group.button.alpha ~= 0 and not group.button.hidden
+    if (frame.kind == "DruidSpellIcon" or visibleAura) and not frame.hidden and frame.parent.alpha == 1 then
+      local x = DruidX(frame, "TOPLEFT")
+      local iconWidth = visibleAura and group.button.width or frame.width
+      left = math.min(left, x)
+      right = math.max(right, x + iconWidth)
+      count = count + 1
+    end
+  end
+  assert(count == expectedCount, ("%s must show %d Essential icon(s), got %d"):format(label, expectedCount, count))
+  local midpoint = (left + right) / 2
+  assert(midpoint == 0, ("%s must center the Essential row, got midpoint %g"):format(label, midpoint))
+end
+
+Fire("PLAYER_LOGIN")
+Fire("PLAYER_ENTERING_WORLD")
+AssertDruidCentered("Fresh caster", 1)
+formID = 1
+Fire("UPDATE_SHAPESHIFT_FORM")
+AssertDruidCentered("Switch to Cat Form", 1)
+Fire("SPELLS_CHANGED")
+AssertDruidCentered("Refresh Cat Form spells", 1)
+formID = 0
+Fire("UPDATE_SHAPESHIFT_FORM")
+AssertDruidCentered("Return to caster", 1)
+
+-- Simulate the native aura container expanding or collapsing its displayed slot.
+local function SetDruidAuraPresent(present)
+  for index = firstDruidFrame, #created do
+    local frame = created[index]
+    local group = frame.groups.Vigil
+    if frame.enabled and group then
+      group.button:SetShown(present)
+      frame:SetWidth(present and group.options.layout.elementWidth or 1)
+    end
+  end
+end
+
+druidEntries[2] = {spellID = 22812, row = "essential", mode = "aura", unit = "player", auraKind = "buff"}
+Fire("SPELLS_CHANGED")
+SetDruidAuraPresent(true)
+AssertDruidCentered("Active aura in caster", 2)
+InCombatLockdown = function() return true end
+formID = 5
+Fire("UPDATE_SHAPESHIFT_FORM")
+AssertDruidCentered("Active aura after switching to Bear Form in combat", 2)
+SetDruidAuraPresent(false)
+AssertDruidCentered("Hidden aura in Bear Form", 1)
+InCombatLockdown = function() return false end
+Fire("PLAYER_REGEN_ENABLED")
+AssertDruidCentered("Refresh Bear Form after combat", 1)
+
+print("PASS: Druid Essential row centering across form changes and spell refreshes")
+
+-- Feed the Druid HUD the saved Rake settings and keep expiration opaque to Lua.
+RH.CDM.Entries, RH.CDM.CurrentConfig = modelEntries, modelConfig
+RH.Safe = safe
+local rake = {uid = 1, position = 100, spellID = 1822, auraID = 1822, mode = "aura",
+  row = "essential", unit = "target", auraKind = "debuff", caster = "mine", hideAbsent = false,
+  timerAlert = true, timerAlertSeconds = 2, timerAlertEffect = "actionGlow"}
+RH.store = {cooldownPresets = {{name = "Druid", entries = {rake}, suppressNative = true}}}
+RH.characterDB = {cooldownPresetID = 1}
+GetTime = function() return now end
+local auraEnd = 210
+Enum.LuaCurveType = {Step = 1}
+C_CurveUtil = {
+  CreateCurve = function()
+    local points = {}
+    return {
+      SetType = function(_, curveType) assert(curveType == Enum.LuaCurveType.Step) end,
+      AddPoint = function(_, x, y) points[#points + 1] = {x, y} end,
+      Evaluate = function(_, x)
+        local y = points[1][2]
+        for _, point in ipairs(points) do
+          if x < point[1] then break end
+          y = point[2]
+        end
+        return y
+      end,
+    }
+  end,
+  EvaluateColorValueFromBoolean = function(active, alpha, inactiveAlpha)
+    if secretValues[active] then return alpha end
+    return inactiveAlpha
+  end,
+}
+C_UnitAuras.GetAuraDuration = function(unit, instanceID)
+  if unit ~= "target" or instanceID ~= 72 then return end
+  local expiration = auraEnd
+  return {
+    GetRemainingDuration = function() return Secret(math.max(0, expiration - now)) end,
+    EvaluateRemainingDuration = function(_, curve)
+      return Secret(curve:Evaluate(math.max(0, expiration - now)))
+    end,
+    IsActive = function() return Secret(now < expiration) end,
+  }
+end
+formID = 1
+Fire("UPDATE_SHAPESHIFT_FORM")
+Fire("SPELLS_CHANGED")
+local rakeSlot
+for _, frame in ipairs(created) do
+  if frame.kind == "DruidSpellIcon" and frame.spell == 1822 then rakeSlot = frame end
+end
+assert(rakeSlot, "the Druid preset must allocate a Rake slot in Cat Form")
+local function AssertDimRake()
+  assert(not rakeSlot.hidden and rakeSlot.alpha == 1 and rakeSlot.parent.alpha == 1
+    and rakeSlot.texture.icon == 1822 and rakeSlot.texture.alpha == 0.4,
+    "Cat Form must show the dim Rake icon while the target debuff is absent")
+end
+local function AssertRakeAlert(showEffect)
+  local native = rakeSlot.nativeAuraSlot
+  local active = native.slots.Vigil.button
+  assert(native.slots.Vigil.filter == "HARMFUL|PLAYER"
+    and native.slots.Vigil.options.candidateFilters.includeSpellIDs[1822])
+  ShowAura(active, false)
+  targetAuras = {}
+  AssertDimRake()
+  InCombatLockdown = function() return true end
+  restrictAlertChanges = true
+  targetAuras = {{spellId = 1822, auraInstanceID = 72, expirationTime = private}}
+  ShowAura(active, true)
+  active.forbidAddonAccess = true
+  assert(active.durationCooldown == active.cooldown, "Rake must display its native countdown")
+  AdvanceTime(auraEnd - 3)
+  assert(not showEffect(active), "the Rake alert must stay clear above two seconds")
+  AdvanceTime(auraEnd - 2, 0.016)
+  assert(showEffect(active), "the Rake alert must appear at two seconds with private timing")
+  auraEnd = auraEnd + 5
+  AdvanceTime(auraEnd - 6)
+  assert(not showEffect(active), "refreshing Rake must clear the alert above two seconds")
+  AdvanceTime(auraEnd - 1, 0.016)
+  assert(showEffect(active), "the refreshed Rake must alert inside the threshold")
+  AdvanceTime(auraEnd, 0.016)
+  assert(not showEffect(active), "the Rake alert must clear at zero remaining even before the native button hides")
+  auraEnd = auraEnd + 1
+  AdvanceTime(auraEnd - 1)
+  assert(showEffect(active), "a new Rake must alert before the target changes")
+  targetAuras = {}
+  Fire("PLAYER_TARGET_CHANGED")
+  assert(not showEffect(active), "changing to a target without Rake must clear the previous alert")
+  ShowAura(active, false)
+  AssertDimRake()
+  restrictAlertChanges = false
+  InCombatLockdown = function() return false end
+end
+AssertRakeAlert(ShowsAlertGlow)
+rake.timerAlertEffect = "border"
+Fire("SPELLS_CHANGED")
+AssertRakeAlert(ShowsAlertBorder)
+formID = 0
+Fire("UPDATE_SHAPESHIFT_FORM")
+assert(rakeSlot.parent.alpha == 0, "the Rake slot must disappear outside Cat Form")
+print("PASS: Druid Rake dim slot, native countdown, and both combat Timer Alerts with private timing")
+
+do
+  local priorEnum, priorCurves = Enum, C_CurveUtil
+  EnableNativeAlertAPI()
+  Enum.PowerType = priorEnum.PowerType
+  rake.timerAlertSeconds = 2.5
+  formID = 1
+  Fire("UPDATE_SHAPESHIFT_FORM")
+  local slot = rakeSlot.nativeAuraSlot
+  local button = slot.slots.Vigil.button
+  button.forbidAddonAccess = true
+  InCombatLockdown = function() return true end
+  SetNativeRemaining(button, 2)
+  assert(NativeAlertVisible(button, "border"), "Cat Form must show the native Rake alert")
+  formID = 0
+  Fire("UPDATE_SHAPESHIFT_FORM")
+  assert(not NativeAlertVisible(button, "border"), "leaving Cat Form in combat must hide the lit alert")
+  formID = 1
+  Fire("UPDATE_SHAPESHIFT_FORM")
+  assert(NativeAlertVisible(button, "border"), "returning to Cat Form must show the active alert")
+  SetNativeRemaining(button, nil)
+  Fire("PLAYER_TARGET_CHANGED")
+  assert(slot.updates and not NativeAlertVisible(button, "border"),
+    "a target without Rake must clear the native alert")
+  InCombatLockdown = function() return false end
+  Enum, C_CurveUtil = priorEnum, priorCurves
+  C_StringUtil, C_DurationUtil, CreateColor = nil, nil, nil
+  print("PASS: native Rake Timer Alert follows combat form visibility and target changes")
+end
+
+-- Start with saved Aura entries before Core dispatches the first login.
+do
+  local spells = {1822, 1079, 5221, 770}
+  UnitClass = function() return "Druid", "DRUID" end
+  InCombatLockdown = function() return false end
+  IsPlayerSpell = function(id)
+    for _, spell in ipairs(spells) do if id == spell then return true end end
+    return false
+  end
+  C_Spell = {GetSpellTexture = function(id) return id end}
+  Enum.CooldownViewerCategory = {Essential = 1, Utility = 2}
+  C_CooldownViewer = {
+    GetCooldownViewerCategorySet = function(category) return category == 1 and spells or {} end,
+    GetCooldownViewerCooldownInfo = function(id) return {spellID = id} end,
+  }
+
+  local function Reload(cooldownSettings)
+    local first = #created + 1
+    local addon = {hud = Frame("HUD")}
+    local overrides = {}
+    for _, id in ipairs({1822, 1079}) do
+      overrides[id] = {mode = "aura", auraID = id, unit = "target", auraKind = "debuff",
+        caster = "mine", hideAbsent = false}
+    end
+    VigilDB = {classes = {DRUID = {
+      profiles = {Default = {style = {borderColor = {0.3, 0.5, 0.7, 1}}, cooldown = cooldownSettings}},
+      cooldownPresets = {{name = "Cat", nativeOverrides = overrides}},
+    }}}
+    VigilCharacterDB = {cooldownPresetID = 1}
+    for _, path in ipairs({"Core.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
+      "Druid/Forms.lua", "Druid/Cooldowns.lua"}) do
+      assert(loadfile(path))("Vigil", addon)
+    end
+    addon.NewIcon = function(parent, size, template)
+      local icon = CreateFrame("DruidReloadIcon", nil, parent, template)
+      icon:SetSize(size, size)
+      addon.Style.CreateIcon(icon)
+      return icon
+    end
+    addon.NewText = function() return Frame("FontString") end
+    addon.LayoutHUD = function() addon.cooldownRows.essential:SetPoint("TOP", addon.hud, "TOP") end
+
+    local gameForm = 1
+    GetShapeshiftFormID = function() return gameForm end
+    local function Dispatch(event, ...)
+      addon.events.scripts.OnEvent(addon.events, event, ...)
+    end
+    local function SwitchForm(id)
+      gameForm = id
+      Dispatch("UPDATE_SHAPESHIFT_FORM")
+    end
+    local function Visible(frame)
+      return not frame or (not frame.hidden and frame.alpha ~= 0 and Visible(frame.parent))
+    end
+    local function VisibleIcons()
+      local result = {}
+      for index = first, #created do
+        local frame = created[index]
+        if frame.kind == "DruidReloadIcon" and frame.texture and frame.texture.icon and frame.anchor and Visible(frame) then
+          result[frame.texture.icon] = frame
+        end
+      end
+      return result
+    end
+    Dispatch("PLAYER_LOGIN")
+    Dispatch("PLAYER_ENTERING_WORLD")
+    return addon, VisibleIcons, SwitchForm, Dispatch
+  end
+
+  local addon, VisibleIcons, SwitchForm = Reload({})
+  local function AssertCatRow(icons, moduleError)
+    local count = 0
+    for _ in pairs(icons) do count = count + 1 end
+    assert(count == 4, ("Cat Form must show four Essential icons, got %d (%s)"):format(
+      count, moduleError or "no module error"))
+    for _, id in ipairs(spells) do assert(icons[id], "missing Essential icon for " .. id) end
+    for _, id in ipairs({1822, 1079}) do
+      local slot = icons[id].nativeAuraSlot
+      assert(slot and slot.enabled and slot.slots.Vigil.options.candidateFilters.includeSpellIDs[id],
+        "the saved Aura entry must bind its native slot for " .. id)
+    end
+  end
+  AssertCatRow(VisibleIcons(), addon.lastError)
+  local function RakeBorder(icons)
+    return table.concat(icons[1822].rhPanel.edges.top.tint, ",")
+  end
+  assert(RakeBorder(VisibleIcons()) == "0,0,0,1", "login must supply the default black aura border")
+  SwitchForm(0)
+  local casterIcons = VisibleIcons()
+  assert(casterIcons[770] and not casterIcons[1822] and not casterIcons[1079],
+    "caster form must keep its own Essentials and hide cat-only auras")
+  SwitchForm(1)
+  AssertCatRow(VisibleIcons(), addon.lastError)
+  assert(not addon.lastError, addon.lastError)
+  print("PASS: saved Rake and Rip aura slots survive login and form changes")
+
+  local customAddon, CustomIcons = Reload({auraBorderColors = {target = {0.2, 0.4, 0.6, 0.8}}})
+  AssertCatRow(CustomIcons(), customAddon.lastError)
+  assert(RakeBorder(CustomIcons()) == "0.2,0.4,0.6,0.8",
+    "the saved custom target aura border must survive profile fill")
+  print("PASS: Druid login preserves the custom aura border color")
+
+end

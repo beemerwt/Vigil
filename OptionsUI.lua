@@ -6,7 +6,6 @@ RH.OptionsUI = UI
 
 local Widgets = RH.UIWidgets
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local MEDIA = "Interface\\AddOns\\Vigil\\Media\\"
 local Pixel, Snap, Paint = Widgets.Pixel, Widgets.Snap, Widgets.Paint
 local StyleInput, MakeScrollbar = Widgets.StyleInput, Widgets.MakeScrollbar
 local NewDropdown = Widgets.NewDropdown
@@ -167,36 +166,9 @@ end
 function UI.Checkbox(frame, label, checked, onClick)
   frame.kind = "setting"
   frame.searchText = (label .. " " .. (labels and labels[currentPage] or "") .. " " .. (section or "")):lower()
-  local box = CreateFrame("CheckButton", nil, frame)
+  local box, check = Widgets.NewCheckbox(frame, label, onClick, accent)
   box:SetPoint("LEFT", 2, 0)
-  box:SetHeight(28)
-  box:SetChecked(checked)
-  local border = box:CreateTexture(nil, "ARTWORK")
-  border:SetTexture(WHITE)
-  border:SetVertexColor(0.49, 0.53, 0.58)
-  border:SetSize(18, 18)
-  border:SetPoint("LEFT")
-  local fill = box:CreateTexture(nil, "ARTWORK")
-  fill:SetTexture(WHITE)
-  fill:SetVertexColor(0.09, 0.11, 0.13)
-  fill:SetSize(16, 16)
-  fill:SetPoint("CENTER", border)
-  local check = box:CreateTexture(nil, "OVERLAY")
-  check:SetTexture(MEDIA .. "checkmark")
-  check:SetVertexColor(unpack(accent))
-  check:SetSize(14, 14)
-  check:SetPoint("CENTER", border)
-  local text = UI.NewLabel(box, label)
-  text:SetPoint("LEFT", border, "RIGHT", 9, 0)
-  box:SetWidth(27 + text:GetStringWidth())
-  local function Update(self)
-    check:SetShown(self:GetChecked() == true)
-    border:SetVertexColor(self:IsEnabled() and 0.49 or 0.32, self:IsEnabled() and 0.53 or 0.35, self:IsEnabled() and 0.58 or 0.39)
-  end
-  box:SetScript("OnClick", function(self) Update(self) onClick(self:GetChecked() == true) end)
-  box:HookScript("OnEnable", Update)
-  box:HookScript("OnDisable", Update)
-  Update(box)
+  box:SetValue(checked)
   frame.checkMark = check
   return box
 end

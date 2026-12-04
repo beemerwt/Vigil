@@ -24,6 +24,7 @@ local absentChoices = {
   {false, "Keep dim slot", "Keep a dim icon in its editor position. Draw the active aura and timer over it when present."},
 }
 local rowChoices = {{"essential", "Essential"}, {"utility", "Utility"}}
+local alertEffects = {{"border", "Border"}, {"actionGlow", "Action Glow"}}
 
 local function Paint(parent, color)
   return Widgets.Paint(parent, "BACKGROUND", color)
@@ -531,7 +532,20 @@ UpdateDetails = function()
   details.title:SetText(SpellName(entry.spellID) .. (entry.native and "  [Game]" or "  [Vigil]"))
   details.mode:SetValueText(Widgets.ChoiceText(trackChoices, entry.mode or "cooldown"))
   local aura = entry.mode == "aura"
+  local essentialAura = aura and entry.row == "essential"
+  local alert = essentialAura and entry.timerAlert == true
   for _, control in ipairs(details.auraControls) do control:SetShown(aura) end
+  details.actionGlow:SetShown(essentialAura and not alert)
+  details.actionGlow:SetValue(entry.actionGlow == true)
+  details.timerAlert:SetShown(essentialAura)
+  details.timerAlert:SetValue(alert)
+  for _, control in ipairs(details.alertControls) do control:SetShown(alert) end
+  if alert then
+    details.alertSeconds:SetText(tostring(CDM.TimerAlertSeconds(entry)))
+    details.alertEffect:SetValueText(Widgets.ChoiceText(alertEffects,
+      entry.timerAlertEffect == "actionGlow" and "actionGlow" or "border"))
+  end
+  details:SetHeight(alert and 440 or essentialAura and 400 or 365)
   if aura then
     details.auraID:SetText(tostring(entry.auraID or entry.spellID))
     details.unit:SetValueText(Widgets.ChoiceText(unitChoices, entry.unit or "target"))
@@ -922,16 +936,16 @@ local function Build()
   local detailsClose = Button(details, "×", 25, function() details:Hide() end, 25)
   detailsClose:SetPoint("TOPRIGHT", -12, -10)
   details.auraControls = {}
-  local function TrackingChoice(field, title, y, choices)
+  local function TrackingChoice(field, title, y, choices, controls)
     local label = Label(details, title, 12)
     label:SetPoint("LEFT", details, "TOPLEFT", 16, y)
     local button = Widgets.NewDropdown(details, "", 160, function(self)
       dropdownMenu:Toggle(self, choices, function(choice) UpdateEntry({[field] = choice[1]}) end)
     end, 27)
     button:SetPoint("RIGHT", details, "TOPRIGHT", -16, y)
-    if field ~= "mode" then
-      details.auraControls[#details.auraControls + 1] = label
-      details.auraControls[#details.auraControls + 1] = button
+    if controls then
+      controls[#controls + 1] = label
+      controls[#controls + 1] = button
     end
     return button
   end
@@ -949,10 +963,32 @@ local function Build()
   details.auraControls[#details.auraControls + 1] = auraLabel
   details.auraControls[#details.auraControls + 1] = details.auraID
   details.auraControls[#details.auraControls + 1] = auraSave
-  details.unit = TrackingChoice("unit", "Unit", -147, unitChoices)
-  details.kind = TrackingChoice("auraKind", "Aura type", -185, kindChoices)
-  details.caster = TrackingChoice("caster", "Caster", -223, casterChoices)
-  details.absent = TrackingChoice("hideAbsent", "When absent", -261, absentChoices)
+  details.unit = TrackingChoice("unit", "Unit", -147, unitChoices, details.auraControls)
+  details.kind = TrackingChoice("auraKind", "Aura type", -185, kindChoices, details.auraControls)
+  details.caster = TrackingChoice("caster", "Caster", -223, casterChoices, details.auraControls)
+  details.absent = TrackingChoice("hideAbsent", "When absent", -261, absentChoices, details.auraControls)
+  details.actionGlow = Widgets.NewCheckbox(details, "Action Glow", function(checked)
+    if not UpdateEntry({actionGlow = checked}) then UpdateDetails() end
+  end)
+  details.actionGlow:SetPoint("RIGHT", details, "TOPRIGHT", -16, -304)
+  details.timerAlert = Widgets.NewCheckbox(details, "Timer Alert", function(checked)
+    if not UpdateEntry({timerAlert = checked}) then UpdateDetails() end
+  end)
+  details.timerAlert:SetPoint("LEFT", details, "TOPLEFT", 16, -304)
+  local alertLabel = Label(details, "Seconds remaining", 12)
+  alertLabel:SetPoint("LEFT", details, "TOPLEFT", 16, -342)
+  details.alertSeconds = Input(details, 84)
+  details.alertSeconds:SetPoint("RIGHT", details, "TOPRIGHT", -105, -342)
+  local function SetAlertSeconds()
+    local seconds = tonumber(details.alertSeconds:GetText())
+    details.alertSeconds:ClearFocus()
+    if not UpdateEntry({timerAlertSeconds = seconds or 0}) then UpdateDetails() end
+  end
+  details.alertSeconds:SetScript("OnEnterPressed", SetAlertSeconds)
+  local alertSave = Button(details, "Set", 75, SetAlertSeconds, 27)
+  alertSave:SetPoint("RIGHT", details, "TOPRIGHT", -16, -342)
+  details.alertControls = {alertLabel, details.alertSeconds, alertSave}
+  details.alertEffect = TrackingChoice("timerAlertEffect", "Alert effect", -380, alertEffects, details.alertControls)
   details.remove = Button(details, "Remove Vigil copy", 170, function()
     local entry = FindSelected()
     if not entry or not entry.uid or not CanEdit() then return end

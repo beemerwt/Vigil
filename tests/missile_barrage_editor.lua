@@ -33,8 +33,13 @@ function methods:HookScript(event, handler)
   end
 end
 function methods:Fire(event, ...)
+  if event == "OnClick" and self.kind == "CheckButton" then self:SetChecked(not self:GetChecked()) end
   if self.scripts[event] then self.scripts[event](self, ...) end
 end
+function methods:SetChecked(value) self.checked = value end
+function methods:GetChecked() return self.checked end
+function methods:IsEnabled() return true end
+function methods:GetStringWidth() return #self:GetText() * 6 end
 function methods:SetShown(shown)
   if self.shown == shown then return end
   self.shown = shown
@@ -58,12 +63,17 @@ function methods:GetParent() return self.parent end
 function methods:GetVerticalScroll() return 0 end
 function methods:GetVerticalScrollRange() return 0 end
 function methods:GetHeight() return 0 end
+function methods:GetWidth() return self.width or 0 end
+function methods:SetSize(width) self.width = width end
+function methods:SetWidth(width) self.width = width end
+function methods:GetFrameLevel() return 0 end
+function methods:GetBottom() return nil end
 function methods:HasFocus() return false end
 for name in ([[
-  ClearAllPoints ClearFocus EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
+  ClearAllPoints ClearFocus EnableKeyboard EnableMouse EnableMouseWheel RegisterEvent RegisterForDrag RegisterForClicks
   SetAllPoints SetAlpha SetAutoFocus SetBlendMode SetClampedToScreen SetDesaturated
-  SetEnabled SetFont SetFrameStrata SetHeight SetJustifyH SetMovable SetScrollChild
-  SetSize SetTexCoord SetTextColor SetTexture SetVertexColor SetWidth SetWordWrap
+  SetEnabled SetFont SetFrameLevel SetFrameStrata SetHeight SetJustifyH SetMovable SetPropagateKeyboardInput SetScrollChild
+  SetTexCoord SetTextColor SetTexture SetVertexColor SetVerticalScroll SetWordWrap UnregisterAllEvents
 ]]):gmatch("%S+") do
   methods[name] = function() end
 end
@@ -86,11 +96,11 @@ local function Copy(value)
   return result
 end
 
-local function OpenEditor()
+local function OpenEditor(store)
   frames = {}
   local RH = {
     supported = true, isMage = true, db = {cooldown = {}},
-    characterDB = {cooldownPresetID = 1}, store = {cooldownPresets = {{name = "Test"}}},
+    characterDB = {cooldownPresetID = 1}, store = store or {cooldownPresets = {{name = "Test"}}},
     Copy = Copy, Safe = function(fn, ...) return fn(...) end,
     Plain = function(value) return value end, IsSecret = function() return false end,
     SpellInfo = C_Spell.GetSpellInfo, SpellIcon = function(id) return id end,
@@ -101,14 +111,19 @@ local function OpenEditor()
     assert(loadfile(path))("Vigil", RH)
   end
   RH.CDM.OpenEditor()
-  return RH.CDM
+  return RH.CDM, RH.store
 end
 
-local function Visible(kind, text, parent)
+local function FindVisible(kind, text, parent)
   for _, frame in ipairs(frames) do
     if frame.kind == kind and frame:IsVisible() and (not parent or frame:GetParent() == parent)
       and (not text or frame:GetText() == text) then return frame end
   end
+end
+
+local function Visible(kind, text, parent)
+  local frame = FindVisible(kind, text, parent)
+  if frame then return frame end
   error(("No visible %s with text %s"):format(kind, tostring(text)))
 end
 
@@ -153,6 +168,91 @@ local function AssertBarrageCooldown(entry)
 end
 
 local cases = {
+  {"save an Essential aura Timer Alert", function(cdm, store)
+    AddFromPicker("400588")
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    local box = Visible("FontString", "Timer Alert"):GetParent()
+    assert(not box:GetChecked(), "Timer Alert should start unchecked")
+    box:Fire("OnClick")
+    local function FindThreshold(seconds)
+      for _, frame in ipairs(frames) do
+        if frame.kind == "EditBox" and frame:GetParent() == box:GetParent() and frame:IsVisible()
+          and frame:GetText() == seconds then return frame end
+      end
+    end
+    local threshold = assert(FindThreshold("2"), "the threshold should start at two seconds")
+    threshold:SetText("0")
+    threshold:Fire("OnEnterPressed")
+    assert(FindThreshold("2"), "a zero threshold should leave the saved value intact")
+    threshold:SetText("1.5")
+    threshold:Fire("OnEnterPressed")
+    Visible("FontString", "Border"):GetParent():Fire("OnClick")
+    Visible("Button", "Action Glow"):Fire("OnClick")
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm = OpenEditor(Copy(store))
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    box = Visible("FontString", "Timer Alert"):GetParent()
+    assert(box:GetChecked(), "the saved alert should survive reloading")
+    assert(FindThreshold("1.5"), "the decimal threshold should survive reloading")
+    assert(Visible("FontString", "Action Glow"):GetParent().kind == "Button",
+      "the selected effect should survive reloading")
+    local entry = cdm.Entries("essential")[1]
+    assert(cdm.Update(entry, {row = "utility"}))
+    cdm.ShowDetails(entry)
+    assert(not FindVisible("FontString", "Timer Alert"), "Utility aura details should hide the alert")
+    assert(cdm.Update(entry, {row = "essential", mode = "cooldown"}))
+    cdm.ShowDetails(entry)
+    assert(not FindVisible("FontString", "Timer Alert"), "cooldown details should hide the alert")
+    assert(cdm.Update(entry, {mode = "aura"}))
+    cdm.ShowDetails(entry)
+    assert(Visible("FontString", "Timer Alert"):GetParent():GetChecked() and FindThreshold("1.5"),
+      "returning to Essential aura tracking should restore the alert settings")
+  end},
+  {"save Action Glow", function(cdm, store)
+    AddFromPicker("400588")
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    local box = Visible("FontString", "Action Glow"):GetParent()
+    assert(box.kind == "CheckButton" and not box:GetChecked(), "Action Glow should start unchecked")
+    box:Fire("OnClick")
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm = OpenEditor(Copy(store))
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    assert(Visible("FontString", "Action Glow"):GetParent():GetChecked(), "the saved glow should survive reloading")
+  end},
+  {"keep Action Glow per entry and discard edits", function(cdm)
+    AddFromPicker("400588")
+    local barrage = cdm.Entries("essential")[1]
+    local added, intellect = cdm.Add({spellID = 1459, row = "essential", mode = "aura"})
+    assert(added)
+    cdm.ShowDetails(barrage)
+    Visible("FontString", "Action Glow"):GetParent():Fire("OnClick")
+    cdm.ShowDetails(intellect)
+    assert(not Visible("FontString", "Action Glow"):GetParent():GetChecked(), "another aura should keep its own choice")
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm.OpenEditor()
+    cdm.ShowDetails(barrage)
+    Visible("FontString", "Action Glow"):GetParent():Fire("OnClick")
+    Visible("Button", "Cancel"):Fire("OnClick")
+    cdm.OpenEditor()
+    cdm.ShowDetails(barrage)
+    assert(Visible("FontString", "Action Glow"):GetParent():GetChecked(), "Cancel should restore the saved checkmark")
+  end},
+  {"remember Action Glow outside Essential aura tracking", function(cdm)
+    AddFromPicker("400588")
+    local entry = cdm.Entries("essential")[1]
+    cdm.ShowDetails(entry)
+    Visible("FontString", "Action Glow"):GetParent():Fire("OnClick")
+    for _, fields in ipairs({{row = "utility"}, {row = "hidden"}, {row = "essential", mode = "cooldown"}}) do
+      assert(cdm.Update(entry, fields))
+      cdm.ShowDetails(entry)
+      assert(not FindVisible("FontString", "Action Glow"), "the checkbox should be limited to Essential aura tracking")
+    end
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm.OpenEditor()
+    assert(cdm.Update(entry, {mode = "aura"}))
+    cdm.ShowDetails(entry)
+    assert(Visible("FontString", "Action Glow"):GetParent():GetChecked(), "restoring aura tracking should restore the glow")
+  end},
   {"rank", function(cdm)
     AddFromPicker("Missile Barrage", true)
     AssertBarrage(cdm.Entries("essential")[1])
@@ -204,6 +304,25 @@ local cases = {
     Visible("Button", "Save"):Fire("OnClick")
     assert(not cdm.HasDraft(), "saving should close the editor draft")
     AssertBarrageCooldown(cdm.Entries("essential")[1])
+  end},
+  {"save Action Glow for a Blizzard entry", function(_, store)
+    Enum.CooldownViewerCategory = {Essential = 0, Utility = 1}
+    C_CooldownViewer = {
+      GetCooldownViewerCategorySet = function(category) return category == 0 and {1} or {} end,
+      GetCooldownViewerCooldownInfo = function() return {spellID = 1459} end,
+    }
+    local cdm = OpenEditor(store)
+    local entry = cdm.Entries("essential")[1]
+    assert(entry.native and cdm.Update(entry, {mode = "aura"}))
+    cdm.ShowDetails(entry)
+    local box = Visible("FontString", "Action Glow"):GetParent()
+    assert(not box:GetChecked(), "an existing Blizzard entry should start unchecked")
+    box:Fire("OnClick")
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm = OpenEditor(Copy(store))
+    cdm.OpenEditor(1459)
+    assert(Visible("FontString", "Action Glow"):GetParent():GetChecked(), "a Blizzard entry should keep its saved checkmark")
+    C_CooldownViewer, Enum.CooldownViewerCategory = nil, nil
   end},
 }
 for _, case in ipairs(cases) do

@@ -6,6 +6,14 @@ RH.CDM = CDM
 local draft, draftPresetID
 CDM.BASELINE = "baseline"
 
+local function ValidAlertSeconds(seconds)
+  return type(seconds) == "number" and seconds > 0 and seconds < math.huge
+end
+
+function CDM.TimerAlertSeconds(entry)
+  return ValidAlertSeconds(entry.timerAlertSeconds) and entry.timerAlertSeconds or 2
+end
+
 local function ValidID(id)
   return type(id) == "number" and id > 0 and id < 10000000 and id == math.floor(id)
 end
@@ -481,6 +489,9 @@ function CDM.Update(entry, fields)
   if not canChange then return false, changeReason end
   local cfg = Config()
   if not cfg or not entry then return false end
+  if fields.timerAlertSeconds ~= nil and not ValidAlertSeconds(fields.timerAlertSeconds) then
+    return false, "Enter a positive number of seconds."
+  end
   local target
   if entry.uid then
     for _, owned in ipairs(cfg.entries) do if owned.uid == entry.uid then target = owned break end end

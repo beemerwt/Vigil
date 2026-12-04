@@ -420,15 +420,13 @@ local function Refresh()
         elseif RH.ConfigureDruidAuraTimer then
           RH.ConfigureDruidAuraTimer(frame, which == "essential" and entry.root or nil, size)
         end
-        frame:ClearAllPoints()
         if which == "utility" then
           local column, line = (index - 1) % perLine, math.floor((index - 1) / perLine)
           local inLine = math.min(perLine, #entries - line * perLine)
           local lineWidth = inLine * size + (inLine - 1) * gap
           local x = (RH.db.width - lineWidth) / 2 + column * (size + gap)
+          frame:ClearAllPoints()
           frame:SetPoint("TOPLEFT", row.holder, "TOPLEFT", x, -line * (size + gap))
-        else
-          frame:SetPoint("TOPLEFT", row.holder, "TOPLEFT", (index - 1) * (size + gap), 0)
         end
         frame:Show()
         if entry.cdmEntry.mode == "aura" and RH.CDM.NativeAvailable() then

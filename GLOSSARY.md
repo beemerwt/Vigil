@@ -11,3 +11,11 @@ The spell or talent ID that identifies a cooldown editor entry. For Missile Barr
 **Aura spell ID**
 
 The spell ID of the buff or debuff an aura entry tracks. The Missile Barrage proc uses aura spell ID `400589`.
+
+**Action Glow**
+
+An optional highlight around a tracked aura icon in Vigil’s Essential spell bar.
+
+**Timer Alert**
+
+An optional visual warning on an Essential aura icon when its remaining duration reaches the player’s threshold.
