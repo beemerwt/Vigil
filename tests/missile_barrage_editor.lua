@@ -107,7 +107,7 @@ local function OpenEditor(store)
     Knows = function(id) return id == 400588 or id == 1459 end,
     Refresh = function() end, On = function() end, AddRefresh = function() end,
   }
-  for _, path in ipairs({"UIWidgets.lua", "CooldownModel.lua", "CooldownEditor.lua", "Mage/Cooldowns.lua"}) do
+  for _, path in ipairs({"UIWidgets.lua", "CooldownModel.lua", "CooldownEditor.lua", "CooldownIcons.lua", "Mage/Cooldowns.lua"}) do
     assert(loadfile(path))("Vigil", RH)
   end
   RH.CDM.OpenEditor()

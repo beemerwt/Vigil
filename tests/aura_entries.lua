@@ -18,6 +18,7 @@ local function EntriesFor(class, entries, preview)
     Plain = function(value) return value end,
     On = function() end, AddRefresh = function() end,
   }
+  assert(loadfile("CooldownIcons.lua"))("Vigil", RH)
   assert(loadfile(class .. "/Cooldowns.lua"))("Vigil", RH)
   return RH.CooldownEntries("essential", "caster")
 end

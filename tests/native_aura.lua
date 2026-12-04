@@ -172,6 +172,7 @@ local RH = {
 }
 assert(loadfile("CooldownModel.lua"))("Vigil", RH)
 assert(loadfile("CooldownAura.lua"))("Vigil", RH)
+assert(loadfile("CooldownIcons.lua"))("Vigil", RH)
 assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
 
 local row = {holder = Frame("row")}
@@ -686,10 +687,33 @@ local rebuilt = mageRow.essentialFlow
 refreshMageCooldowns()
 assert(mageRow.essentialFlow == rebuilt, "an identical refresh must reuse a completed flow")
 
+local privateDuration = Secret(90)
+previewIcon.cooldown.SetCooldownFromDurationObject = function(timer, value)
+  timer.cooldownDuration = assert(secretValues[value])
+end
+C_Spell = {
+  GetSpellCooldown = function() return {isActive = true, startTime = private, duration = private} end,
+  GetSpellCooldownDuration = function(id) if id == 2136 then return privateDuration end end,
+}
+refreshMageCooldowns()
+assert(previewIcon.cooldown.cooldownDuration == 90, "Fire Blast must display its opaque duration object")
+C_Spell.GetSpellCooldownDuration = nil
+C_Spell.GetSpellCooldown = function() return {isActive = true, startTime = 10, duration = 60} end
+refreshMageCooldowns()
+assert(previewIcon.cooldown.cooldownDuration == 60, "Fire Blast must show its cooldown when active")
+C_Spell.GetSpellCooldown = function() return private end
+refreshMageCooldowns()
+assert(previewIcon.cooldown.cooldownDuration == 60, "an equivalent refresh must retain the timer when the cooldown is unreadable")
 cfg.essential = false
 refreshMageCooldowns()
 assert(mageRow.holder.hidden and #mageRow.essentialFlow.members == 0,
   "disabling Essentials must retire its flow and hide the row")
+assert(previewIcon.cooldown.cooldownDuration == nil, "retiring Fire Blast must clear its previous timer")
+cfg.essential = true
+refreshMageCooldowns()
+assert(not previewIcon.hidden and previewIcon.cooldown.cooldownDuration == nil,
+  "re-enabling Fire Blast must not resurrect a retired timer while the spell cooldown is unreadable")
+C_Spell = nil
 
 print("PASS: native auras, mixed Mage Essentials layout, and anchor failure recovery")
 
@@ -703,7 +727,7 @@ local safe = RH.Safe
 RH.Safe = function(fn, ...) return fn(...) end
 RH.Knows = function() return true end
 RH.Style.Text = function() end
-RH.NewText = function() return {SetPoint = function() end} end
+RH.NewText = function() return {SetPoint = function() end, SetText = function() end} end
 RH.NewIcon = function(parent, size, template)
   local icon = CreateFrame("DruidSpellIcon", nil, parent, template)
   icon:SetSize(size, size)
@@ -715,8 +739,9 @@ RH.LayoutHUD = function()
 end
 local modelConfig = RH.CDM.CurrentConfig
 local druidEntries = {{spellID = 770, mode = "cooldown"}}
+local druidUtilityEntries = {}
 RH.CDM.Entries = function(which)
-  if which == "utility" then return {}, "ready" end
+  if which == "utility" then return druidUtilityEntries, "ready" end
   return druidEntries, "ready"
 end
 RH.CDM.CurrentConfig = function() return {nativeOverrides = {}} end
@@ -729,8 +754,8 @@ Enum = {PowerType = {Energy = 3, Rage = 1}}
 assert(loadfile("Druid/Forms.lua"))("Vigil", RH)
 assert(loadfile("Druid/Cooldowns.lua"))("Vigil", RH)
 
-local function Fire(event)
-  for _, handler in ipairs(events[event]) do handler() end
+local function Fire(event, ...)
+  for _, handler in ipairs(events[event]) do handler(nil, ...) end
 end
 
 local function AnchorOffset(point, width)
@@ -770,6 +795,42 @@ end
 Fire("PLAYER_LOGIN")
 Fire("PLAYER_ENTERING_WORLD")
 AssertDruidCentered("Fresh caster", 1)
+local faerieFire
+for index = firstDruidFrame, #created do
+  local frame = created[index]
+  if frame.kind == "DruidSpellIcon" and frame.texture.icon == 770 and frame.parent.alpha == 1 then
+    faerieFire = frame
+    break
+  end
+end
+assert(faerieFire, "Faerie Fire must have a visible cooldown icon in caster form")
+C_Spell = {GetSpellCooldown = function() return {isActive = true, startTime = 10, duration = 120} end}
+Fire("SPELL_UPDATE_COOLDOWN")
+assert(faerieFire.cooldown.cooldownDuration == 120, "Faerie Fire must show the spell cooldown")
+druidEntries[1] = {spellID = 770, mode = "aura", auraID = 122, unit = "target", hideAbsent = false}
+Fire("SPELLS_CHANGED")
+assert(faerieFire.cooldown.cooldownDuration == nil, "switching to a fixed native aura must clear the old spell timer")
+local oldNativeAura = faerieFire.nativeAuraSlot
+druidEntries[1].auraID, druidEntries[1].unit = 118, "focus"
+Fire("SPELLS_CHANGED")
+assert(not oldNativeAura.enabled and faerieFire.nativeAuraSlot.unit == "focus"
+  and faerieFire.nativeAuraSlot.slots.Vigil.options.candidateFilters.includeSpellIDs[118],
+  "switching aura spell and unit must stop tracking the previous native aura")
+
+local nativePolicy = CustomAuraContainerAuraProcessingPolicy
+CustomAuraContainerAuraProcessingPolicy = nil
+C_UnitAuras.GetAuraDataBySpellName = function(unit, name)
+  if unit == "focus" and name == "Polymorph" then return {name = name, duration = 30, expirationTime = 35} end
+end
+Fire("SPELLS_CHANGED")
+assert(faerieFire.cooldown.cooldownDuration == 30, "the Lua aura fallback must show the watched aura's timer")
+druidEntries[1] = {spellID = 770, mode = "cooldown"}
+C_Spell.GetSpellCooldown = function() return private end
+Fire("SPELLS_CHANGED")
+assert(faerieFire.cooldown.cooldownDuration == nil, "switching from a Lua aura must clear its timer before showing the spell")
+CustomAuraContainerAuraProcessingPolicy = nativePolicy
+C_UnitAuras.GetAuraDataBySpellName = nil
+C_Spell = nil
 formID = 1
 Fire("UPDATE_SHAPESHIFT_FORM")
 AssertDruidCentered("Switch to Cat Form", 1)
@@ -806,6 +867,40 @@ Fire("PLAYER_REGEN_ENABLED")
 AssertDruidCentered("Refresh Bear Form after combat", 1)
 
 print("PASS: Druid Essential row centering across form changes and spell refreshes")
+
+do
+  druidUtilityEntries[1] = {spellID = 1238122, mode = "cooldown"}
+  C_Spell = {GetSpellCooldown = function(id)
+    if id == 16979 then return {isActive = true, startTime = 10, duration = 15} end
+    return private
+  end}
+  Fire("SPELLS_CHANGED")
+  local charge
+  for index = firstDruidFrame, #created do
+    local frame = created[index]
+    if frame.kind == "DruidSpellIcon" and frame.texture.icon == 16979 then charge = frame end
+  end
+  assert(charge and charge.cooldown.cooldownDuration == 15, "Bear Form must show its Feral Charge cooldown")
+  InCombatLockdown = function() return true end
+  formID = 1
+  Fire("UPDATE_SHAPESHIFT_FORM")
+  assert(charge.texture.icon == 414924 and charge.cooldown.cooldownDuration == nil,
+    "the Cat Feral Charge icon must not display the Bear timer while the Cat timer is unreadable")
+  InCombatLockdown = function() return false end
+  Fire("PLAYER_REGEN_ENABLED")
+  C_Spell.GetSpellCooldown = function(id)
+    if id == 414924 then return {isActive = true, startTime = 10, duration = 30} end
+    return private
+  end
+  Fire("SPELL_UPDATE_COOLDOWN")
+  assert(charge.cooldown.cooldownDuration == 30, "the Cat Feral Charge icon must show its own readable timer")
+  formID = 5
+  Fire("UPDATE_SHAPESHIFT_FORM")
+  assert(charge.texture.icon == 16979 and charge.cooldown.cooldownDuration == nil,
+    "switching back outside combat must clear the Cat timer from the Bear icon")
+  C_Spell = nil
+  print("PASS: Druid Feral Charge uses the current form's timer inside and outside combat")
+end
 
 -- Feed the Druid HUD the saved Rake settings and keep expiration opaque to Lua.
 RH.CDM.Entries, RH.CDM.CurrentConfig = modelEntries, modelConfig
@@ -937,6 +1032,57 @@ do
   print("PASS: native Rake Timer Alert follows combat form visibility and target changes")
 end
 
+do
+  events = {}
+  RH.isDruid, RH.isRogue = false, true
+  RH.hud = Frame("HUD")
+  RH.LayoutHUD = function() end
+  RH.Style.BorderColor = function(frame, color) frame.borderColor = color end
+  RH.NewText = function()
+    return {SetPoint = function() end, SetText = function() end}
+  end
+  RH.KnownRank = function(ranks) return ranks[1] end
+  RH.db.hints = {enabled = true}
+  RH.db.style.borderColor = {0, 0, 0, 1}
+  local reflows = 0
+  RH.ReflowHUDStack = function() reflows = reflows + 1 end
+  local riposte = {uid = 1, position = 100, spellID = 14251, mode = "cooldown", row = "essential"}
+  RH.store = {cooldownPresets = {{name = "Rogue", entries = {riposte}, suppressNative = true}}}
+  local usable = false
+  local spellCooldown = {isEnabled = false, duration = 0, startTime = 0}
+  C_Spell = {
+    GetSpellCooldown = function() return spellCooldown end,
+    IsSpellUsable = function() return usable end,
+  }
+  assert(loadfile("Rogue/Data.lua"))("Vigil", RH)
+  assert(loadfile("Rogue/Cooldowns.lua"))("Vigil", RH)
+  Fire("PLAYER_LOGIN")
+  Fire("SPELLS_CHANGED")
+
+  local icon = assert(RH.cooldownIcons.riposte)
+  assert(icon.hidden, "Riposte is hidden without an opportunity")
+  local initialReflows = reflows
+  usable = true
+  Fire("SPELL_UPDATE_USABLE")
+  assert(not icon.hidden and icon.borderColor[1] == 1 and reflows > initialReflows,
+    "a Riposte opportunity must show its warning and reflow the row")
+  usable = false
+  Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 14251)
+  assert(not icon.hidden and icon.borderColor[1] == 0,
+    "Riposte must stay visible without its warning while the cast is pending")
+  spellCooldown = {isEnabled = false, duration = 6, startTime = now}
+  Fire("SPELL_UPDATE_COOLDOWN")
+  assert(not icon.hidden and icon.cooldown.cooldownDuration == 6,
+    "Riposte must show the real cooldown after a pending cast")
+
+  riposte.mode, riposte.unit, riposte.hideAbsent = "aura", "target", false
+  Fire("SPELLS_CHANGED")
+  assert(icon.cooldown.cooldownDuration == nil, "rebinding Riposte to a native aura must remove the old spell timer")
+  assert(not icon.hidden and icon.texture.alpha == 0.4,
+    "the configured dim aura must stay visible after Riposte stops reporting cooldown visibility")
+  print("PASS: Rogue Riposte opportunity, pending cast, cooldown, and native aura replacement")
+end
+
 -- Start with saved Aura entries before Core dispatches the first login.
 do
   local spells = {1822, 1079, 5221, 770}
@@ -967,7 +1113,7 @@ do
     }}}
     VigilCharacterDB = {cooldownPresetID = 1}
     for _, path in ipairs({"Core.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
-      "Druid/Forms.lua", "Druid/Cooldowns.lua"}) do
+      "CooldownIcons.lua", "Druid/Forms.lua", "Druid/Cooldowns.lua"}) do
       assert(loadfile(path))("Vigil", addon)
     end
     addon.NewIcon = function(parent, size, template)
@@ -1033,10 +1179,17 @@ do
   assert(not addon.lastError, addon.lastError)
   print("PASS: saved Rake and Rip aura slots survive login and form changes")
 
-  local customAddon, CustomIcons = Reload({auraBorderColors = {target = {0.2, 0.4, 0.6, 0.8}}})
+  local customAddon, CustomIcons, _, Dispatch = Reload({auraBorderColors = {target = {0.2, 0.4, 0.6, 0.8}}})
   AssertCatRow(CustomIcons(), customAddon.lastError)
   assert(RakeBorder(CustomIcons()) == "0.2,0.4,0.6,0.8",
     "the saved custom target aura border must survive profile fill")
   print("PASS: Druid login preserves the custom aura border color")
 
+  customAddon.db.cooldown.auraBorderColors = nil
+  Dispatch("SPELLS_CHANGED")
+  assert(not customAddon.lastError, customAddon.lastError)
+  AssertCatRow(CustomIcons(), customAddon.lastError)
+  assert(RakeBorder(CustomIcons()) == "0.3,0.5,0.7,1",
+    "a missing aura palette must fall back to the HUD icon border")
+  print("PASS: fixed aura slots render with the normal border when the aura palette is missing")
 end

@@ -1,6 +1,7 @@
 local _, RH = ...
 if not RH.isMage then return end
 
+local Icons = RH.CooldownIcons
 local rows = {}
 RH.cooldownRows = {}
 RH.cooldownCategoryStatus = {essential = "unavailable", utility = "unavailable"}
@@ -45,17 +46,6 @@ local function Entries(which)
 end
 RH.CooldownEntries = Entries
 
-local function CreateIcon(row, which)
-  local frame = RH.NewIcon(row.holder, RH.db.cooldown.essentialSize, RH.CDM.EssentialIconTemplate(which))
-  frame:EnableMouse(false)
-  frame.cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
-  frame.cooldown:SetAllPoints(frame.texture)
-  frame.cooldown:EnableMouse(false)
-  if frame.cooldown.SetDrawEdge then frame.cooldown:SetDrawEdge(false) end
-  RH.Style.ApplyIcon(frame)
-  return frame
-end
-
 local function Build()
   for _, which in ipairs({"essential", "utility"}) do
     local row = {which = which, holder = CreateFrame("Frame", nil, RH.hud), icons = {}}
@@ -78,44 +68,12 @@ local function ArmRange(wanted)
   end
 end
 
-local function CooldownState(id)
-  if not (C_Spell and C_Spell.GetSpellCooldown) then return nil end
-  local info = RH.Safe(C_Spell.GetSpellCooldown, id)
-  if type(info) ~= "table" or RH.IsSecret(info) then return nil end
-  local enabled, active, onGCD = info.isEnabled, info.isActive, info.isOnGCD
-  if RH.IsSecret(enabled) or RH.IsSecret(active) or RH.IsSecret(onGCD) then return nil, info end
-  if enabled == false then return false, info end
-  if active == nil then
-    local duration = RH.Plain(info.duration)
-    if type(duration) == "number" then return duration > 1.5, info end
-    return nil, info
-  end
-  return active == true and onGCD ~= true, info
-end
-
-local function ClearCooldown(cooldown)
-  if cooldown.Clear then cooldown:Clear() else cooldown:SetCooldown(0, 0) end
-end
-
 local function UpdateCooldown(frame)
   if not frame.spell or (frame.cdmEntry and frame.cdmEntry.mode == "aura") or not RH.db then return end
   local cfg, id = RH.db.cooldown, frame.spell
   if frame.cooldown.SetDrawSwipe then frame.cooldown:SetDrawSwipe(cfg.showSwipe) end
   if frame.cooldown.SetHideCountdownNumbers then frame.cooldown:SetHideCountdownNumbers(not cfg.showNumbers) end
-  local onCooldown, info = CooldownState(id)
-  if onCooldown == nil then onCooldown = frame.onCooldown or false end
-  frame.onCooldown = onCooldown
-  if onCooldown then
-    local applied = false
-    if C_Spell and C_Spell.GetSpellCooldownDuration and frame.cooldown.SetCooldownFromDurationObject then
-      local duration = RH.Safe(C_Spell.GetSpellCooldownDuration, id, true)
-      if duration then applied = pcall(frame.cooldown.SetCooldownFromDurationObject, frame.cooldown, duration, true) end
-    end
-    if not applied and info and type(RH.Plain(info.startTime)) == "number"
-      and type(RH.Plain(info.duration)) == "number" then
-      frame.cooldown:SetCooldown(info.startTime, info.duration)
-    end
-  else ClearCooldown(frame.cooldown) end
+  local onCooldown = Icons.UpdateTimer(frame)
   local r, g, b = 1, 1, 1
   if not onCooldown and cfg.dimUnusable and C_Spell and C_Spell.IsSpellUsable then
     local usable, noPower = RH.Safe(C_Spell.IsSpellUsable, id)
@@ -196,45 +154,15 @@ local function Refresh()
       cfg[which .. "Size"], cfg[which .. "Gap"], RH.db.width,
       which == "essential" and "up" or "down")
     local fixedByEntry = {}
-    if #entries > 0 then
-      local size, gap = cfg[which .. "Size"], cfg[which .. "Gap"]
-      for index, entry in ipairs(entries) do
-        local id = entry.spellID
-        if entry.mode ~= "aura" then wantedRange[id] = true end
-        local frame = row.icons[index]
-        if not frame then frame = CreateIcon(row, which) row.icons[index] = frame end
-        if frame.spell ~= id or (frame.cdmEntry and frame.cdmEntry.mode ~= entry.mode) then
-          frame.onCooldown, frame.auraActive = nil, false
-          ClearCooldown(frame.cooldown)
-        end
-        RH.CDM.UntrackAura(frame)
-        if entry.mode ~= "aura" or not RH.CDM.NativeAvailable() then
-          RH.CDM.ClearNativeAuraSlot(frame)
-        end
-        frame.spell = id
-        fixedByEntry[entry] = frame
-        frame:SetSize(size, size)
-        frame.texture:SetTexture(RH.SpellIcon(id))
-        frame.texture:SetAlpha(1)
-        frame.rhAuraBorderColor = entry.mode == "aura" and
-          cfg.auraBorderColors[entry.unit or "target"] or nil
-        RH.Style.ApplyIcon(frame)
-        if entry.mode == "aura" and RH.CDM.NativeAvailable() then
-          frame.texture:SetVertexColor(1, 1, 1)
-          frame.texture:SetDesaturated(false)
-          frame:SetAlpha(1)
-          frame.texture:SetAlpha(0.4)
-          RH.CDM.TrackNativeAuraSlot(frame, entry, size)
-        elseif entry.mode == "aura" then RH.CDM.TrackAura(frame, entry, function() LayoutRow(row) end)
-        else UpdateCooldown(frame) end
-      end
+    local relayout = function() LayoutRow(row) end
+    for index, entry in ipairs(entries) do
+      local id = entry.spellID
+      if entry.mode ~= "aura" then wantedRange[id] = true end
+      local frame = Icons.Bind(row, index, which, id, entry, relayout)
+      fixedByEntry[entry] = frame
+      if entry.mode ~= "aura" then UpdateCooldown(frame) end
     end
-    for index = #entries + 1, #row.icons do
-      row.icons[index]:Hide()
-      RH.CDM.UntrackAura(row.icons[index])
-      RH.CDM.ClearNativeAuraSlot(row.icons[index])
-      row.icons[index].spell = nil
-    end
+    Icons.RetireFrom(row, #entries + 1)
     if which == "essential" then
       local specs = {}
       for _, entry in ipairs(allEntries) do

@@ -26,6 +26,7 @@ local RH = {
 }
 assert(loadfile("CooldownModel.lua"))("Vigil", RH)
 assert(loadfile("CooldownAura.lua"))("Vigil", RH)
+assert(loadfile("CooldownIcons.lua"))("Vigil", RH)
 assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
 
 local function Frame()
