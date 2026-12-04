@@ -171,6 +171,45 @@ function Widgets.Button(parent, value, width, callback, height)
   return button
 end
 
+function Widgets.NewCheckbox(parent, value, onClick, accent)
+  local box = CreateFrame("CheckButton", nil, parent)
+  box:SetHeight(28)
+  local border = box:CreateTexture(nil, "ARTWORK")
+  border:SetTexture(WHITE)
+  border:SetSize(18, 18)
+  border:SetPoint("LEFT")
+  local fill = box:CreateTexture(nil, "ARTWORK", nil, 1)
+  fill:SetTexture(WHITE)
+  fill:SetVertexColor(0.09, 0.11, 0.13)
+  fill:SetSize(16, 16)
+  fill:SetPoint("CENTER", border)
+  local check = box:CreateTexture(nil, "OVERLAY")
+  check:SetTexture(MEDIA .. "checkmark")
+  check:SetVertexColor(unpack(accent or Widgets.Accent()))
+  check:SetSize(14, 14)
+  check:SetPoint("CENTER", border)
+  local label = Widgets.NewLabel(box, value)
+  label:SetPoint("LEFT", border, "RIGHT", 9, 0)
+  box:SetWidth(27 + label:GetStringWidth())
+  local function Update(self)
+    check:SetShown(self:GetChecked() == true)
+    if self:IsEnabled() then border:SetVertexColor(0.49, 0.53, 0.58)
+    else border:SetVertexColor(0.32, 0.35, 0.39) end
+  end
+  box.SetValue = function(self, checked)
+    self:SetChecked(checked)
+    Update(self)
+  end
+  box:HookScript("OnEnable", Update)
+  box:HookScript("OnDisable", Update)
+  box:SetScript("OnClick", function(self)
+    Update(self)
+    onClick(self:GetChecked() == true)
+  end)
+  Update(box)
+  return box, check
+end
+
 function Widgets.NewDropdown(parent, value, width, onClick, height)
   local button = CreateFrame("Button", nil, parent)
   button:SetSize(width or 170, height or 26)

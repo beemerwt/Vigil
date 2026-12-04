@@ -13,6 +13,7 @@ Core.lua
 UIWidgets.lua
 CooldownModel.lua
 CooldownAura.lua
+CooldownIcons.lua
 CooldownEditor.lua
 CooldownNativeUI.lua
 Libs/LibStub.lua

@@ -2,8 +2,125 @@ local _, RH = ...
 if not RH.supported then return end
 
 local frames = setmetatable({}, {__mode = "k"})
+local auraAlertExpirations = setmetatable({}, {__mode = "k"})
+local nativeTimerAlerts = setmetatable({}, {__mode = "k"})
 local elapsedTime = 0
 local ticker = CreateFrame("Frame")
+local layoutTemplate = "DisableUntrustedLayoutScriptsTemplate"
+
+local function IsEssentialAura(entry)
+  return entry.row == "essential" and entry.mode == "aura"
+end
+
+local function UsesTimerAlert(entry)
+  return IsEssentialAura(entry) and entry.timerAlert == true
+end
+
+local function UsesActionGlow(entry)
+  return IsEssentialAura(entry) and entry.actionGlow == true and not UsesTimerAlert(entry)
+end
+
+local function InAlertWindow(entry, remaining)
+  return UsesTimerAlert(entry) and type(remaining) == "number" and remaining > 0
+    and remaining <= RH.CDM.TimerAlertSeconds(entry)
+end
+
+local function CreateActionGlow(frame)
+  local texture = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+  texture:SetAtlas("UI-HUD-ActionBar-Proc-Loop-Flipbook")
+  texture:SetPoint("CENTER", frame, "CENTER")
+  local animation = texture:CreateAnimationGroup()
+  animation:SetLooping("REPEAT")
+  local flipbook = animation:CreateAnimation("FlipBook")
+  flipbook:SetTarget(texture)
+  flipbook:SetDuration(1)
+  flipbook:SetFlipBookRows(6)
+  flipbook:SetFlipBookColumns(5)
+  flipbook:SetFlipBookFrames(30)
+  flipbook:SetFlipBookFrameWidth(0)
+  flipbook:SetFlipBookFrameHeight(0)
+  return texture, animation
+end
+
+local function SizeActionGlow(texture, iconSize)
+  local size = iconSize * 1.4
+  texture:SetSize(size, size)
+end
+
+local function PrepareActionGlow(frame)
+  local texture, animation = CreateActionGlow(frame)
+  texture:SetShown(false)
+  frame.actionGlow = {texture = texture, animation = animation, shown = false}
+  return frame.actionGlow
+end
+
+local function SetActionGlow(frame, shown, size)
+  local glow = frame.actionGlow
+  if not glow then
+    if not shown then return end
+    glow = PrepareActionGlow(frame)
+  end
+  if shown and glow.size ~= size then
+    SizeActionGlow(glow.texture, size)
+    glow.size = size
+  end
+  if glow.shown == shown then return end
+  glow.shown = shown
+  glow.texture:SetShown(shown)
+  if shown then glow.animation:Play() else glow.animation:Stop() end
+end
+
+local function PrepareAlertBorder(frame, shown)
+  local border = {shown = shown == true}
+  for _, side in ipairs({"TOP", "BOTTOM", "LEFT", "RIGHT"}) do
+    local edge = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+    edge:SetColorTexture(1, 0, 0, 1)
+    if side == "TOP" or side == "BOTTOM" then
+      local y = side == "TOP" and 1 or -1
+      edge:SetPoint(side .. "LEFT", frame, side .. "LEFT", -1, y)
+      edge:SetPoint(side .. "RIGHT", frame, side .. "RIGHT", 1, y)
+      edge:SetHeight(2)
+    else
+      local x = side == "LEFT" and -1 or 1
+      edge:SetPoint("TOP" .. side, frame, "TOP" .. side, x, 0)
+      edge:SetPoint("BOTTOM" .. side, frame, "BOTTOM" .. side, x, 0)
+      edge:SetWidth(2)
+    end
+    edge:SetShown(border.shown)
+    border[#border + 1] = edge
+  end
+  frame.timerAlertBorder = border
+  return border
+end
+
+local function SetAlertBorder(frame, shown)
+  local border = frame.timerAlertBorder
+  if not border then
+    if not shown then return end
+    border = PrepareAlertBorder(frame)
+  end
+  if border.shown == shown then return end
+  border.shown = shown
+  for _, edge in ipairs(border) do edge:SetShown(shown) end
+end
+
+local function UpdateAuraEffects(frame, entry, remaining, size)
+  local alert = size ~= nil and InAlertWindow(entry, remaining)
+  local glow = entry.timerAlertEffect == "actionGlow"
+  SetAlertBorder(frame, alert and not glow)
+  SetActionGlow(frame, size ~= nil and UsesActionGlow(entry) or alert and glow, size)
+end
+
+local function Expiration(aura)
+  local expires = RH.Plain(aura.expirationTime)
+  if type(expires) == "number" and expires > 0 then return expires end
+end
+
+local function AuraFilter(entry)
+  local filter = entry.auraKind == "buff" and "HELPFUL" or "HARMFUL"
+  if entry.caster ~= "any" then filter = filter .. "|PLAYER" end
+  return filter
+end
 
 local function Clear(cooldown)
   if cooldown.Clear then cooldown:Clear() else cooldown:SetCooldown(0, 0) end
@@ -15,8 +132,7 @@ local function Aura(entry)
   local info = RH.SpellInfo(entry.auraID or entry.spellID)
   local name = info and RH.Plain(info.name)
   if type(name) ~= "string" then return nil end
-  local filter = entry.auraKind == "buff" and "HELPFUL" or "HARMFUL"
-  if entry.caster ~= "any" then filter = filter .. "|PLAYER" end
+  local filter = AuraFilter(entry)
   local aura = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName and
     RH.Safe(C_UnitAuras.GetAuraDataBySpellName, unit, name, filter)
   if type(aura) ~= "table" or RH.IsSecret(aura) then
@@ -48,8 +164,8 @@ local function Aura(entry)
   if not aura then return nil end
   local auraName = RH.Plain(aura.name)
   if auraName ~= nil and auraName ~= name then return nil end
-  local expires = RH.Plain(aura.expirationTime)
-  if type(expires) == "number" and expires > 0 and expires <= GetTime() then return nil end
+  local expires = Expiration(aura)
+  if expires and expires <= GetTime() then return nil end
   return aura
 end
 
@@ -62,10 +178,13 @@ end
 
 function RH.CDM.UntrackAura(frame)
   frames[frame] = nil
+  auraAlertExpirations[frame] = nil
   frame.cdmEntry = nil
   frame.cdmRelayout = nil
   frame.cdmAuraActive = nil
   frame.hiddenByAura = nil
+  SetAlertBorder(frame, false)
+  SetActionGlow(frame, false)
 end
 
 function RH.CDM.UpdateAura(frame)
@@ -78,25 +197,36 @@ function RH.CDM.UpdateAura(frame)
   frame.cdmAuraActive = active
   frame.hiddenByAura = hidden
   local cfg = RH.db and RH.db.cooldown
+  local remaining, now
   if cfg then
     if frame.cooldown.SetDrawSwipe then frame.cooldown:SetDrawSwipe(cfg.showSwipe) end
     if frame.cooldown.SetHideCountdownNumbers then frame.cooldown:SetHideCountdownNumbers(not cfg.showNumbers) end
   end
   if active then
+    now = GetTime()
     local applied = false
     if aura.preview then
-      frame.cooldown:SetCooldown(GetTime() - 2, 8)
+      remaining = UsesTimerAlert(entry) and math.min(6, RH.CDM.TimerAlertSeconds(entry)) or 6
+      frame.cooldown:SetCooldown(now + remaining - 8, 8)
       applied = true
     else
+      local expiration = Expiration(aura)
+      if expiration then remaining = expiration - now end
       local auraID = RH.Plain(aura.auraInstanceID)
       if type(auraID) == "number" and C_UnitAuras.GetAuraDuration
         and frame.cooldown.SetCooldownFromDurationObject then
         local duration = RH.Safe(C_UnitAuras.GetAuraDuration, entry.unit or "target", auraID)
-        if duration then applied = pcall(frame.cooldown.SetCooldownFromDurationObject, frame.cooldown, duration, true) end
+        if duration then
+          applied = pcall(frame.cooldown.SetCooldownFromDurationObject, frame.cooldown, duration, true)
+          if UsesTimerAlert(entry) and remaining == nil then
+            local readable = RH.Plain(duration)
+            if readable then remaining = RH.Plain(RH.Safe(readable.GetRemainingDuration, readable)) end
+          end
+        end
       end
       if not applied then
-        local duration, expiration = RH.Plain(aura.duration), RH.Plain(aura.expirationTime)
-        if type(duration) == "number" and duration > 0 and type(expiration) == "number" then
+        local duration = RH.Plain(aura.duration)
+        if type(duration) == "number" and duration > 0 and expiration then
           frame.cooldown:SetCooldown(expiration - duration, duration)
           applied = true
         end
@@ -109,45 +239,144 @@ function RH.CDM.UpdateAura(frame)
   frame.texture:SetVertexColor(1, 1, 1)
   frame.texture:SetDesaturated(false)
   frame:SetAlpha(active and 1 or 0.4)
+  auraAlertExpirations[frame] = not RH.preview and UsesTimerAlert(entry)
+    and type(remaining) == "number" and remaining > 0 and now + remaining or nil
+  UpdateAuraEffects(frame, entry, remaining, active and cfg and cfg.essentialSize or nil)
   if changed and frame.cdmRelayout then frame.cdmRelayout() end
+end
+
+local function FindNativeAlertAura(alert)
+  -- Match the native filter and default sort using readable spell IDs.
+  local auras = C_UnitAuras and RH.Safe(C_UnitAuras.GetUnitAuras, alert.unit, alert.filter)
+  if type(auras) ~= "table" or RH.IsSecret(auras) then return end
+  local selected
+  for _, aura in ipairs(auras) do
+    if RH.IsSecret(aura) then return end
+    local spellID = RH.Plain(aura.spellId)
+    if not spellID then return end
+    if alert.ids[spellID] then
+      if not selected then
+        selected = aura
+      else
+        local precedes = RH.Plain(RH.Safe(AuraUtil and AuraUtil.DefaultAuraCompare, aura, selected))
+        if precedes == nil then return end
+        if precedes then selected = aura end
+      end
+    end
+  end
+  return selected
+end
+
+local function NativeAlertCurve(seconds)
+  local step = Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step
+  if not (step and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean) then return end
+  local curve = C_CurveUtil.CreateCurve and C_CurveUtil.CreateCurve()
+  if not curve then return end
+  curve:SetType(step)
+  curve:AddPoint(0, 1)
+  -- A step changes at its point. Put the falling edge just above the threshold
+  -- so the configured time is included even if the curve stores float points.
+  local after = seconds * (1 + 2 ^ -23)
+  if after < math.huge then curve:AddPoint(after, 0) end
+  return curve
+end
+
+local function HideNativeTimerAlert(alert)
+  RH.Safe(alert.overlay.Hide, alert.overlay)
+  if alert.animation then RH.Safe(alert.animation.Stop, alert.animation) end
+end
+
+local function SetNativeAlertAlpha(alert, value)
+  if pcall(alert.overlay.SetAlpha, alert.overlay, value) then return end
+  alert.unavailable = true
+  HideNativeTimerAlert(alert)
+end
+
+local function UpdateNativeAlertEffects(alert, now)
+  local duration = alert.duration
+  if duration and alert.curve then
+    local active = RH.Safe(duration.IsActive, duration)
+    local alpha = RH.Safe(duration.EvaluateRemainingDuration, duration, alert.curve)
+    -- Keep the activity flag and curve result inside the client's alpha APIs.
+    local value = RH.Safe(C_CurveUtil.EvaluateColorValueFromBoolean, active, alpha, 0)
+    if RH.IsSecret(value) or type(value) == "number" then
+      SetNativeAlertAlpha(alert, value)
+      return
+    end
+  end
+  local remaining = alert.expiration and alert.expiration - now
+  SetNativeAlertAlpha(alert, InAlertWindow(alert.entry, remaining) and 1 or 0)
 end
 
 local function UpdateUnit(unit)
   for frame in pairs(frames) do
     if frame.cdmEntry and (not unit or (frame.cdmEntry.unit or "target") == unit) then RH.CDM.UpdateAura(frame) end
   end
+  for _, alert in pairs(nativeTimerAlerts) do
+    if not alert.unavailable and (not unit or unit == alert.unit) then
+      local aura = RH.Safe(FindNativeAlertAura, alert)
+      alert.expiration = aura and Expiration(aura)
+      alert.duration = nil
+      if aura and not alert.expiration and alert.curve then
+        local instanceID = RH.Plain(aura.auraInstanceID)
+        if type(instanceID) == "number" then
+          local duration = RH.Safe(C_UnitAuras.GetAuraDuration, alert.unit, instanceID)
+          alert.duration = RH.Plain(duration)
+        end
+      end
+      UpdateNativeAlertEffects(alert, GetTime())
+    end
+  end
 end
 
 ticker:SetScript("OnUpdate", function(_, elapsed)
   elapsedTime = elapsedTime + elapsed
-  if elapsedTime < 0.2 then return end
-  elapsedTime = 0
-  UpdateUnit()
+  if elapsedTime >= 0.2 then
+    elapsedTime = 0
+    UpdateUnit()
+  elseif next(auraAlertExpirations) or next(nativeTimerAlerts) then
+    -- Update visibility each frame without polling aura data each frame.
+    local now = GetTime()
+    local cfg = RH.db and RH.db.cooldown
+    for frame, expiration in pairs(auraAlertExpirations) do
+      UpdateAuraEffects(frame, frame.cdmEntry, expiration - now, cfg and cfg.essentialSize)
+      if expiration <= now then auraAlertExpirations[frame] = nil end
+    end
+    for _, alert in pairs(nativeTimerAlerts) do
+      if not alert.unavailable and (alert.expiration or alert.duration) then UpdateNativeAlertEffects(alert, now) end
+    end
+  end
 end)
 RH.On("PLAYER_TARGET_CHANGED", function() UpdateUnit("target") end)
 RH.On("PLAYER_FOCUS_CHANGED", function() UpdateUnit("focus") end)
 RH.On("UNIT_PET", function() UpdateUnit("pet") end)
-RH.On("UNIT_AURA", function(_, unit) UpdateUnit(unit) end)
+RH.On("UNIT_AURA", function(_, unit)
+  unit = RH.Plain(unit)
+  if type(unit) == "string" then UpdateUnit(unit) end
+end)
 
 -- AuraContainer makes the presence and duration decisions inside Blizzard's
 -- restricted code. Lua cannot reliably read either value on secret-aura clients.
 local retired
 local nativeContainers = setmetatable({}, {__mode = "k"})
 
+local function ClearTimerAlertFallback(container)
+  local alert = nativeTimerAlerts[container]
+  if not alert then return end
+  nativeTimerAlerts[container] = nil
+  HideNativeTimerAlert(alert)
+  RH.Safe(alert.overlay.ClearAllPoints, alert.overlay)
+end
+
 local function Retire(container)
   if not container then return end
   container:SetEnabled(false)
   nativeContainers[container] = nil
+  ClearTimerAlertFallback(container)
   container:Hide()
   container:ClearAllPoints()
   if not retired then retired = CreateFrame("Frame") retired:Hide() end
   container:SetParent(retired)
-end
-
-local function NativeFilter(entry)
-  local filter = entry.auraKind == "buff" and "HELPFUL" or "HARMFUL"
-  if entry.caster ~= "any" then filter = filter .. "|PLAYER" end
-  return filter
 end
 
 local function NativeIDs(entry)
@@ -191,9 +420,121 @@ local function NativeButton(button, size, entry)
     button.cooldown:SetHideCountdownNumbers(not cfg.showNumbers)
   end
   button:SetDurationCooldown(button.cooldown)
+  if UsesActionGlow(entry) and button.AddAuraShownAnimation then
+    local texture, animation = CreateActionGlow(button)
+    SizeActionGlow(texture, size)
+    -- The native button starts and stops the loop with its aura visibility.
+    button:AddAuraShownAnimation(animation)
+  end
 end
 
-local layoutTemplate = "DisableUntrustedLayoutScriptsTemplate"
+local function BindNativeTimerAlert(button, size, entry)
+  local property = Enum and Enum.DurationTextBindingProperty and Enum.DurationTextBindingProperty.RemainingDuration
+  local step = Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step
+  local glow = entry.timerAlertEffect == "actionGlow"
+  if not (property and step and button.SetDurationText and C_StringUtil and C_StringUtil.CreateNumericRuleFormatter
+    and C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor
+    and C_DurationUtil and C_DurationUtil.CreateDurationTextBinding) then return false end
+  if glow and not button.AddAuraShownAnimation then return false end
+
+  local seconds = RH.CDM.TimerAlertSeconds(entry)
+  local margin = math.ceil(size * 0.2) + 4
+  local fontSize = 64
+  local fill = string.rep("W", math.ceil((size + 2 * margin) / (fontSize / 2)) + 1)
+  local points = {{threshold = 0, format = fill}}
+  -- The formatter switches at its breakpoint. Put the empty range just past the threshold.
+  local after = seconds * (1 + 2 ^ -23)
+  if after < math.huge then points[#points + 1] = {threshold = after, format = ""} end
+  local formatter = C_StringUtil.CreateNumericRuleFormatter()
+  formatter:SetBreakpoints(points)
+  local invisible = C_CurveUtil.CreateColorCurve()
+  invisible:SetType(step)
+  invisible:AddPoint(0, CreateColor(0, 0, 0, 0))
+  local binding = C_DurationUtil.CreateDurationTextBinding()
+  binding:SetExpiredText("")
+  binding:SetZeroDurationText("")
+  binding:SetUpdateInterval(0)
+
+  local text = button:CreateFontString(nil, "BACKGROUND")
+  text:SetFont(STANDARD_TEXT_FONT, fontSize, "")
+  text:SetWordWrap(false)
+  text:SetWidth(0)
+  text:SetJustifyH("LEFT")
+  text:SetPoint("LEFT", button, "LEFT", -margin, 0)
+
+  local clip = CreateFrame("Frame", nil, button, layoutTemplate)
+  clip:Hide()
+  clip:SetClipsChildren(true)
+  if clip.SetRoundLayoutToNearestPixel then clip:SetRoundLayoutToNearestPixel(true) end
+  clip:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
+  local artwork = CreateFrame("Frame", nil, clip)
+  artwork:SetAllPoints(button)
+  local animation
+  if glow then
+    local texture
+    texture, animation = CreateActionGlow(artwork)
+    SizeActionGlow(texture, size)
+  else
+    PrepareAlertBorder(artwork, true)
+  end
+  -- Blizzard sizes this clip through the formatted text. Lua never reads the timer or the width.
+  clip:SetPoint("LEFT", text, "LEFT")
+  clip:SetPoint("RIGHT", text, "RIGHT")
+  clip:SetPoint("TOP", button, "TOP", 0, margin)
+  clip:SetPoint("BOTTOM", button, "BOTTOM", 0, -margin)
+  button:SetDurationText(text, {
+    binding = binding,
+    textFormat = {formatString = "{}", components = {{property = property, formatter = formatter}}},
+    textColor = {curve = invisible, property = property},
+  })
+  if animation then
+    button:AddAuraShownAnimation(animation)
+    animation:Play()
+  end
+  clip:Show()
+  return true
+end
+
+local function CreateTimerAlertFallback(container, parent, anchor, size, entry, ids)
+  -- Keep alpha updates off AuraButton descendants, which can become forbidden.
+  local overlay = CreateFrame("Frame", nil, parent, layoutTemplate)
+  overlay:Hide()
+  overlay:SetSize(size, size)
+  overlay:SetFrameLevel(container:GetFrameLevel() + 3)
+  overlay:EnableMouse(false)
+  overlay:SetAlpha(0)
+  local animation
+  if entry.timerAlertEffect == "actionGlow" then
+    local texture
+    texture, animation = CreateActionGlow(overlay)
+    SizeActionGlow(texture, size)
+  else
+    PrepareAlertBorder(overlay, true)
+  end
+  if not pcall(overlay.SetPoint, overlay, "TOPLEFT", anchor, "TOPLEFT", 0, 0) then return end
+  if animation then animation:Play() end
+  overlay:Show()
+  nativeTimerAlerts[container] = {overlay = overlay, animation = animation, entry = entry,
+    curve = RH.Safe(NativeAlertCurve, RH.CDM.TimerAlertSeconds(entry)),
+    unit = entry.unit or "target", filter = AuraFilter(entry), ids = ids}
+end
+
+local function InitializeNativeTimerAlert(button, container, parent, anchor, size, entry, ids)
+  if not UsesTimerAlert(entry) then return end
+  local ok, bound = pcall(BindNativeTimerAlert, button, size, entry)
+  if ok and bound then
+    ClearTimerAlertFallback(container)
+  elseif not nativeTimerAlerts[container] then
+    CreateTimerAlertFallback(container, parent, anchor, size, entry, ids)
+  end
+end
+
+local function NativeEffectSignature(entry)
+  if UsesTimerAlert(entry) then
+    return (entry.timerAlertEffect == "actionGlow" and "actionGlow" or "border") .. ":" .. RH.CDM.TimerAlertSeconds(entry)
+  end
+  return UsesActionGlow(entry) and "glow" or "none"
+end
 
 local function NativeLayoutAvailable()
   return CustomAuraContainerAuraProcessingPolicy ~= nil
@@ -257,7 +598,7 @@ function RH.CDM.SetNativeAuraGroups(row, entries, size, gap, width, growth)
     for index, entry in ipairs(groups[unit]) do
       local configured = entry
       local key = "Vigil" .. index
-      container:AddAuraGroup(key, NativeFilter(configured), {
+      container:AddAuraGroup(key, AuraFilter(configured), {
         maxFrameCount = 1,
         candidateFilters = {includeSpellIDs = NativeIDs(configured)},
         layout = {elementWidth = size, elementHeight = size,
@@ -293,6 +634,7 @@ local function BuildFlowAura(member, parent, elementWidth, size, shadow)
     "CustomAuraContainerTemplate, " .. layoutTemplate)
   member[shadow and "shadowAura" or "visibleAura"] = container
   local entry = member.entry
+  local ids = NativeIDs(entry)
   container:EnableMouse(false)
   container:SetEnabled(false)
   container:SetAuraProcessingPolicy(CustomAuraContainerAuraProcessingPolicy.None)
@@ -304,9 +646,9 @@ local function BuildFlowAura(member, parent, elementWidth, size, shadow)
   container:SetFlowLayoutPadding(0, 0, 0, 0)
   container:SetFlowLayoutMaximumLineSize(elementWidth + size + 2)
   if container.SetRoundLayoutToNearestPixel then container:SetRoundLayoutToNearestPixel(false) end
-  container:AddAuraGroup("Vigil", NativeFilter(entry), {
+  container:AddAuraGroup("Vigil", AuraFilter(entry), {
     maxFrameCount = 1,
-    candidateFilters = {includeSpellIDs = NativeIDs(entry)},
+    candidateFilters = {includeSpellIDs = ids},
     layout = {elementWidth = elementWidth, elementHeight = size,
       elementSpacing = 0, lineSpacing = 0},
     initializeFrame = function(button)
@@ -316,6 +658,7 @@ local function BuildFlowAura(member, parent, elementWidth, size, shadow)
         button:EnableMouse(false)
       else
         NativeButton(button, size, entry)
+        InitializeNativeTimerAlert(button, container, parent, container, size, entry, ids)
       end
     end,
   })
@@ -413,7 +756,8 @@ function RH.CDM.SetEssentialFlow(row, specs, size, gap)
     local entry = spec.entry
     parts[#parts + 1] = table.concat({spec.frame and "fixed" or "aura",
       tostring(spec.frame), tostring(entry.spellID), tostring(entry.auraID),
-      tostring(entry.unit), tostring(entry.auraKind), tostring(entry.caster)}, ":")
+      tostring(entry.unit), tostring(entry.auraKind), tostring(entry.caster),
+      spec.frame and "fixed" or NativeEffectSignature(entry)}, ":")
   end
   local signature = table.concat(parts, "|")
   if row.essentialFlow and row.essentialFlow.signature == signature then
@@ -447,7 +791,7 @@ function RH.CDM.TrackNativeAuraSlot(frame, entry, size)
   frame.cdmEntry = entry
   local signature = table.concat({entry.unit or "target", entry.auraID or entry.spellID,
     entry.auraKind or "debuff", entry.caster or "mine", size,
-    NativeStyleSignature()}, ":")
+    NativeEffectSignature(entry), NativeStyleSignature()}, ":")
   if frame.nativeAuraSignature == signature then return end
   RH.CDM.ClearNativeAuraSlot(frame)
   local container = CreateFrame("AuraContainer", nil, frame, "CustomAuraContainerTemplate")
@@ -455,12 +799,14 @@ function RH.CDM.TrackNativeAuraSlot(frame, entry, size)
   container:SetAllPoints(frame)
   container:SetEnabled(false)
   container:SetAuraProcessingPolicy(CustomAuraContainerAuraProcessingPolicy.None)
-  container:AddAuraSlot("Vigil", NativeFilter(entry), {
-    candidateFilters = {includeSpellIDs = NativeIDs(entry)},
+  local ids = NativeIDs(entry)
+  container:AddAuraSlot("Vigil", AuraFilter(entry), {
+    candidateFilters = {includeSpellIDs = ids},
     initializeFrame = function(button)
       NativeButton(button, size, entry)
       button:ClearAllPoints()
       button:SetPoint("CENTER", container, "CENTER")
+      InitializeNativeTimerAlert(button, container, frame, frame, size, entry, ids)
     end,
   })
   container:SetUnit(entry.unit or "target")
