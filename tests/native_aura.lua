@@ -615,6 +615,8 @@ assert(flowRow.essentialFlow.members[2].visibleAura ~= oldAura and not oldAura.e
   "a unit border color edit must rebuild the locked native button")
 
 local buildMageCooldowns = events.PLAYER_LOGIN[1]
+assert(loadfile("HUDGCD.lua"))("Vigil", RH)
+assert(loadfile("HUDHealth.lua"))("Vigil", RH)
 assert(loadfile("Mage/HUD.lua"))("Vigil", RH)
 InCombatLockdown = function() return false end
 GetTime = function() return 10 end

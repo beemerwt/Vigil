@@ -21,6 +21,8 @@ Libs/LibCustomGlow-1.0/LibCustomGlow-1.0.lua
 Rogue/Data.lua
 Druid/Forms.lua
 Style.lua
+HUDGCD.lua
+HUDHealth.lua
 Rogue/HUD.lua
 Mage/HUD.lua
 Druid/HUD.lua

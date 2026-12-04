@@ -1,6 +1,8 @@
 local _, RH = ...
 if not RH.isRogue then return end
 
+local Health = RH.HUDHealth
+
 local function Color(kind)
   if kind == "accent" and RH.db and RH.db.ellesmere.enabled then
     local eui = rawget(_G, "EllesmereUI")
@@ -48,15 +50,13 @@ local function Bar(parent, colorKind)
   return frame
 end
 
-local hud, energy, health, combo, swingMain, swingOff, gcd
+local hud, energy, health, combo, swingMain, swingOff
 local energyText, healthText, healthPercentText
 local combatGradient, indicatorGroup, pvpIcon, combatIcon, pvpAtlas
 local pvpNativeWidth, pvpNativeHeight, combatNativeWidth, combatNativeHeight
 local showPvpIcon, showCombatIcon = false, false
 local PositionIndicatorGroup
 local energyMarks = {}
-local gcdEdges = {}
-local gcdSpark
 local swingStart = {main = 0, off = 0}
 local swingDuration = {main = nil, off = nil}
 local blizzardSwingBars = {
@@ -64,7 +64,6 @@ local blizzardSwingBars = {
   off = {name = "SwingTimerOffHandFrame"},
   ranged = {name = "SwingTimerRangedFrame"},
 }
-local gcdStart, gcdDuration, gcdEnd, gcdNamedAt, gcdEstimated = nil, nil, 0, 0, false
 
 local function SetBlizzardSwingHidden(state, hidden)
   local frame = rawget(_G, state.name)
@@ -94,69 +93,6 @@ local function SyncBlizzardSwings()
   SetBlizzardSwingHidden(blizzardSwingBars.main, active and swingMain:IsShown())
   SetBlizzardSwingHidden(blizzardSwingBars.off, active and swingOff:IsShown())
   SetBlizzardSwingHidden(blizzardSwingBars.ranged, active and db.swing.hideBlizzardRanged)
-end
-
-local function StopGCD()
-  gcd:SetScript("OnUpdate", nil)
-  gcd:Hide()
-  for _, edge in ipairs(gcdEdges) do edge:Hide() end
-  gcdSpark:Hide()
-  gcdStart, gcdDuration, gcdEnd, gcdEstimated = nil, nil, 0, false
-end
-
-local function DrawGCD(progress)
-  local width, height = energy:GetWidth(), energy:GetHeight()
-  local pixel = RH.Style.Pixel(energy)
-  local thickness = (RH.db.style.borderSize or 0) * pixel
-  if thickness <= 0 or width <= 0 or height <= 0 then
-    for _, edge in ipairs(gcdEdges) do edge:Hide() end
-    gcdSpark:Hide()
-    return
-  end
-  local color = RH.db.gcd.color
-  local distance = math.max(0, math.min(1, progress)) * 2 * (width + height)
-  local remaining = distance
-  for index, edge in ipairs(gcdEdges) do
-    local span = (index == 1 or index == 3) and width or height
-    local covered = math.min(span, remaining)
-    remaining = math.max(0, remaining - span)
-    if covered <= 0 then
-      edge:Hide()
-    else
-      edge:ClearAllPoints()
-      if index == 1 then
-        edge:SetPoint("TOPLEFT", gcd, "TOPLEFT")
-        edge:SetSize(covered, thickness)
-      elseif index == 2 then
-        edge:SetPoint("TOPRIGHT", gcd, "TOPRIGHT")
-        edge:SetSize(thickness, covered)
-      elseif index == 3 then
-        edge:SetPoint("BOTTOMRIGHT", gcd, "BOTTOMRIGHT")
-        edge:SetSize(covered, thickness)
-      else
-        edge:SetPoint("BOTTOMLEFT", gcd, "BOTTOMLEFT")
-        edge:SetSize(thickness, covered)
-      end
-      edge:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-      edge:Show()
-    end
-  end
-  local half = thickness / 2
-  local innerWidth, innerHeight = math.max(0, width - thickness), math.max(0, height - thickness)
-  gcdSpark:ClearAllPoints()
-  if distance <= width then
-    gcdSpark:SetPoint("CENTER", gcd, "TOPLEFT", half + distance / width * innerWidth, -half)
-  elseif distance <= width + height then
-    gcdSpark:SetPoint("CENTER", gcd, "TOPRIGHT", -half, -half - (distance - width) / height * innerHeight)
-  elseif distance <= 2 * width + height then
-    gcdSpark:SetPoint("CENTER", gcd, "BOTTOMRIGHT", -half - (distance - width - height) / width * innerWidth, half)
-  else
-    gcdSpark:SetPoint("CENTER", gcd, "BOTTOMLEFT", half, half + (distance - 2 * width - height) / height * innerHeight)
-  end
-  local size = math.max(5 * pixel, 5 * thickness)
-  gcdSpark:SetSize(size, size)
-  gcdSpark:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-  gcdSpark:Show()
 end
 
 local function Build()
@@ -240,23 +176,7 @@ local function Build()
   swingOff:SetStatusBarColor(Color("swingOff"))
   RH.swingMain, RH.swingOff = swingMain, swingOff
 
-  gcd = CreateFrame("Frame", nil, energy)
-  gcd:SetAllPoints(energy)
-  gcd:SetFrameLevel(energyOverlay:GetFrameLevel() + 1)
-  for index = 1, 4 do
-    local edge = gcd:CreateTexture(nil, "OVERLAY")
-    edge:SetTexture(WHITE)
-    if edge.SetSnapToPixelGrid then edge:SetSnapToPixelGrid(false) edge:SetTexelSnappingBias(0) end
-    edge:Hide()
-    gcdEdges[index] = edge
-  end
-  gcdSpark = gcd:CreateTexture(nil, "OVERLAY", nil, 1)
-  gcdSpark:SetTexture("Interface\\AddOns\\Vigil\\Media\\gcd_glow")
-  gcdSpark:SetBlendMode("ADD")
-  if gcdSpark.SetSnapToPixelGrid then gcdSpark:SetSnapToPixelGrid(false) gcdSpark:SetTexelSnappingBias(0) end
-  gcdSpark:Hide()
-  gcd:Hide()
-  RH.gcd = gcd
+  RH.HUDGCD.Attach(energy, energyOverlay)
 
   hud:SetScript("OnUpdate", function(_, elapsed)
     RH.hudElapsed = (RH.hudElapsed or 0) + elapsed
@@ -270,38 +190,6 @@ local function PlainValue(v)
   return not RH.IsSecret(v) and type(v) == "number" and v or nil
 end
 
-local function CurrentHealthText(value)
-  if value == nil then return "" end
-  if RH.IsSecret(value) then
-    local abbreviated = RH.Safe(AbbreviateLargeNumbers, value)
-    if abbreviated ~= nil then return abbreviated end
-    local ok, digits = pcall(string.format, "%d", value)
-    return ok and digits or ""
-  end
-  if type(value) ~= "number" then return "" end
-  if value >= 100000 then return tostring(math.floor(value / 1000)) .. " K" end
-  return string.format("%d", value)
-end
-
-local function HealthText(value, percent)
-  local shownPercent = ""
-  if percent ~= nil then
-    local ok, formatted = pcall(string.format, "%.0f%%", percent)
-    if ok then shownPercent = formatted end
-  end
-  local mode = RH.db.health.mode
-  if mode == "both" then
-    healthText:SetText(CurrentHealthText(value))
-    healthPercentText:SetText(shownPercent)
-  elseif mode == "current" then
-    healthText:SetText(CurrentHealthText(value))
-    healthPercentText:SetText("")
-  else
-    healthText:SetText(shownPercent)
-    healthPercentText:SetText("")
-  end
-end
-
 function RH.UpdateResources()
   if not RH.db or not RH.db.enabled then return end
   if RH.preview then
@@ -311,7 +199,7 @@ function RH.UpdateResources()
     for _, segment in ipairs(combo.segments) do segment:SetValue(4) end
     health:SetMinMaxValues(0, 100)
     health:SetValue(75)
-    HealthText(75, 75)
+    Health.SetText(healthText, healthPercentText, 75, 75)
     return
   end
   local energyType = Enum and Enum.PowerType and Enum.PowerType.Energy or 3
@@ -332,15 +220,7 @@ function RH.UpdateResources()
   local h, maxH = UnitHealth("player"), UnitHealthMax("player")
   if maxH then health:SetMinMaxValues(0, maxH) end
   if h then health:SetValue(h) end
-  local percent
-  if UnitHealthPercent and CurveConstants and CurveConstants.ScaleTo100 then
-    percent = RH.Safe(UnitHealthPercent, "player", true, CurveConstants.ScaleTo100)
-  end
-  if percent == nil then
-    local plainH, plainMaxH = PlainValue(h), PlainValue(maxH)
-    if plainH and plainMaxH and plainMaxH > 0 then percent = plainH / plainMaxH * 100 end
-  end
-  HealthText(h, percent)
+  Health.SetText(healthText, healthPercentText, h, Health.Percent(h, maxH))
 end
 
 local function EnergyCost(id)
@@ -426,38 +306,6 @@ function RH.UpdateEnergyColor()
   else
     energy:SetStatusBarColor(Color("energy"))
   end
-end
-
-function RH.UpdateGCD()
-  if not gcd or not RH.db then return end
-  if not RH.db.enabled or not RH.db.energy.enabled or not RH.db.gcd.enabled
-    or (RH.db.style.borderSize or 0) <= 0 then StopGCD() return end
-  if RH.preview then
-    StopGCD()
-    gcd:Show()
-    DrawGCD(0.4)
-    return
-  end
-  local info = C_Spell and C_Spell.GetSpellCooldown and RH.Safe(C_Spell.GetSpellCooldown, 29515)
-  if type(info) ~= "table" or RH.IsSecret(info) or RH.Plain(info.isActive) ~= true then
-    StopGCD()
-    return
-  end
-  local now = GetTime()
-  local exactStart, exactDuration = PlainValue(info.startTime), PlainValue(info.duration)
-  local hasExact = exactStart and exactStart > 0 and exactDuration and exactDuration > 0 and exactDuration <= 2
-  if gcdStart and now < gcdEnd and (not hasExact or exactStart == gcdStart) then return end
-  gcdStart = hasExact and exactStart or now
-  gcdDuration = hasExact and exactDuration or 1
-  gcdEstimated = not hasExact
-  gcdEnd = gcdStart + gcdDuration
-  if gcdEnd <= now then StopGCD() return end
-  gcd:Show()
-  DrawGCD((now - gcdStart) / gcdDuration)
-  gcd:SetScript("OnUpdate", function()
-    local progress = (GetTime() - gcdStart) / gcdDuration
-    if progress >= 1 then StopGCD() else DrawGCD(progress) end
-  end)
 end
 
 local function StackGap()
@@ -760,22 +608,5 @@ RH.On("PLAYER_REGEN_DISABLED", function()
   if C_Timer and C_Timer.After then C_Timer.After(0, RH.UpdateEnergyColor) end
 end)
 RH.On("PLAYER_REGEN_ENABLED", RH.UpdateEnergyColor)
-RH.On("SPELL_UPDATE_COOLDOWN", function(_, spellID)
-  if spellID ~= nil and not RH.IsSecret(spellID) then gcdNamedAt = GetTime() end
-  RH.UpdateGCD()
-end)
-RH.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-  if unit ~= "player" or not RH.db or not RH.db.gcd.enabled then return end
-  local now = GetTime()
-  RH.UpdateGCD()
-  if not gcdStart or now - gcdStart < 0.4 or spellID == nil or RH.IsSecret(spellID) then return end
-  local info = C_Spell and C_Spell.GetSpellCooldown and RH.Safe(C_Spell.GetSpellCooldown, spellID)
-  if type(info) ~= "table" or RH.IsSecret(info) or RH.Plain(info.isOnGCD) ~= true then return end
-  gcdStart, gcdEnd = nil, 0
-  RH.UpdateGCD()
-  if gcdStart and gcdEstimated and now - gcdNamedAt <= 0.3 then
-    gcdStart = gcdNamedAt
-    gcdEnd = gcdStart + gcdDuration
-  end
-end)
+RH.HUDGCD.Register("energy")
 RH.On("PLAYER_REGEN_ENABLED", function() if RH.layoutPending then RH.layoutPending = nil Layout() end end)
