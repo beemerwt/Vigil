@@ -23,3 +23,7 @@ An optional highlight around a tracked aura icon in Vigil’s Essential spell ba
 **Timer Alert**
 
 An optional visual warning on an Essential aura icon when its remaining duration reaches the player’s threshold.
+
+**Essential row**
+
+The HUD row for cooldown and aura entries in the Essential category. For classes with form- or stance-dependent Essential rows, the active form or stance determines which row is visible.

@@ -1,5 +1,5 @@
 -- Run from the Vigil directory with: luajit tests/profiles.lua
-local classes = {MAGE = "Mage", ROGUE = "Rogue", DRUID = "Druid"}
+local classes = {MAGE = "Mage", ROGUE = "Rogue", DRUID = "Druid", WARRIOR = "Warrior"}
 
 local function Start(class, saved)
   UnitClass = function() return classes[class], class end
@@ -186,6 +186,15 @@ for class in pairs(classes) do
   TestRejectedImports(class)
 end
 TestLegacyImports()
+local warrior = Start("WARRIOR")
+warrior.visibleProfile.rage.height = 31
+warrior.visibleProfile.swing.height = 5
+warrior.controls["Active profile"].submit("Tank")
+local warriorCode = warrior.controls["Export / import code"]
+assert(warriorCode.value:find("VIG1:WARRIOR:", 1, true) == 1)
+warriorCode.submit(warriorCode.value)
+assert(warrior.visibleProfile.rage.height == 31 and warrior.visibleProfile.swing.height == 5,
+  "Warrior profile round-trip must retain rage and swing settings")
 print("PASS: deleting an active HUD profile falls back to Default across all classes")
 print("PASS: HUD profile operations, Vigil exports and legacy imports")
 print("PASS: invalid HUD profile imports leave saved profiles and active state intact")

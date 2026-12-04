@@ -1,6 +1,6 @@
 # Vigil
 
-Vigil is a movable HUD for Mage, Rogue, and Druid on WoW Forever. It loads no HUD on other classes. RogueHUD provides the foundation; Vigil retains Rogue poisons and cues and Mage cast predictions while adding form-aware Druid resources, cooldowns, cues, and a shift counter.
+Vigil is a movable HUD for Mage, Rogue, Druid, and Warrior on WoW Forever. It loads no HUD on other classes. RogueHUD provides the foundation; Vigil retains Rogue poisons and cues and Mage cast predictions while adding form-aware Druid resources, cooldowns, cues, and a shift counter.
 
 Place the folder at `Interface/AddOns/Vigil`, then enable Vigil on a supported character. Open settings with `/vigil`, `/vhud`, the minimap button, or **Options > AddOns > Vigil**.
 
@@ -33,6 +33,12 @@ The separate, enabled-by-default Missile Barrage alert shows two mirrored Arcane
 The main resource bar shows energy in Cat Form, rage in Bear Form, and mana otherwise. A fixed secondary row shows mana in Cat and Bear, background energy in caster and travel forms, and an empty row in Moonkin. The combo row keeps its space outside Cat Form. The shift badge shows how many casts of the current or first learned form the player's mana can afford, with Shifting Power information when known.
 
 Druid has four overlaid Essential bars for caster, Moonkin, Cat, and Bear. Only the current form's bar is visible, including during combat; Travel and Aquatic show none. Each Essential bar is a single centered row at the chosen icon size; it can extend past the HUD width. Utility rows grow downward. Feral Charge stays in Utility, showing the Cat version in Cat Form and the Bear version otherwise. Form-specific spells appear only in their applicable Essential bars, while Faerie Fire appears in all four. Cat, Bear, and Moonkin cues decorate matching cooldown icons with text, aura progress, and warning borders. Target debuff icons use a native aura countdown when combat hides expiration values. Resource marks remain on the main bar. Clearcasting turns that bar cyan and adds a yellow pixel glow inside the GCD border in every form. The Clearcasting alert toggle controls both cues, and the sample HUD preview displays them. When the client restricts Clearcasting aura data, Vigil detects the proc from the cost of a normally costly spell. Where combat values are protected, Vigil avoids making Lua decisions from secret values.
+
+## Warrior
+
+The Warrior HUD shows rage, health, a global cooldown border on the rage bar, a castbar, and swing timers. With swing timers enabled, the main-hand timer is always visible. The off-hand timer appears once the Warrior has learned Dual Wield and equipped an off-hand weapon. A shield, empty slot, or held non-weapon uses the single-timer layout.
+
+Battle, Defensive, and Berserker Stance each have an Essential row. The HUD switches rows with the active stance, including in combat. All three rows use the same cooldown preset, and Utility is shared. Abilities with known stance restrictions appear in their applicable Essential rows. Use the Cooldown Manager to change the entries or configure a Warrior aura. Warrior HUD profiles use `VIG1:WARRIOR:` codes.
 
 ## License and credit
 

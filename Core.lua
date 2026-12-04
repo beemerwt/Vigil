@@ -5,10 +5,12 @@ RH.class = select(2, UnitClass("player"))
 RH.isRogue = RH.class == "ROGUE"
 RH.isMage = RH.class == "MAGE"
 RH.isDruid = RH.class == "DRUID"
-RH.supported = RH.isRogue or RH.isMage or RH.isDruid
+RH.isWarrior = RH.class == "WARRIOR"
+RH.supported = RH.isRogue or RH.isMage or RH.isDruid or RH.isWarrior
 if not RH.supported then return end
 RH.previewIcon = RH.isRogue and "Interface\\Icons\\Ability_Rogue_Eviscerate"
   or RH.isMage and "Interface\\Icons\\Spell_Frost_FrostBolt02"
+  or RH.isWarrior and "Interface\\Icons\\Ability_Warrior_OffensiveStance"
   or "Interface\\Icons\\Ability_Druid_CatForm"
 
 local auraBorderColors = {target = {0, 0, 0, 1}, focus = {0, 0, 0, 1},
@@ -172,6 +174,28 @@ local function Copy(value)
 end
 RH.Copy = Copy
 
+if RH.isWarrior then
+  RH.defaults = {
+    enabled = true, locked = true,
+    x = 0, y = -250, width = 240, scale = 1,
+    theme = "default", alpha = 1, stackGap = 2,
+    style = mageDefaults.style,
+    barOrder = {"essential", "health", "rage", "swing", "utility"},
+    rage = {enabled = true, height = 20, text = true, fontSize = 12},
+    health = {enabled = true, height = 20, text = true, mode = "percent", fontSize = 12},
+    swing = {enabled = true, height = 3},
+    gcd = mageDefaults.gcd, cast = Copy(mageDefaults.cast), cooldown = mageDefaults.cooldown,
+    sounds = {enabled = false, rules = {}}, ellesmere = {enabled = true}, profile = "Default",
+    colors = {
+      rage = {0.86, 0.14, 0.12, 1}, health = {0.23, 0.75, 0.35, 1}, text = {1, 1, 1, 1},
+      swingMain = {0.96, 0.58, 0.16, 1}, swingOff = {0.46, 0.62, 0.91, 1},
+    },
+  }
+  RH.defaults.cast.color = {0.78, 0.61, 0.43, 1}
+  RH.defaults.darkColors = Copy(RH.defaults.colors)
+  RH.defaults.darkColors.rage = {0.60, 0.19, 0.18, 1}
+end
+
 local function Fill(tableValue, defaults)
   for key, value in pairs(defaults) do
     if tableValue[key] == nil then tableValue[key] = Copy(value)
@@ -185,7 +209,8 @@ local function MigrateSharedDefaults(classStore)
   for _, profile in pairs(classStore.profiles) do
     if type(profile) == "table" then
       profile.y = -250
-      local resource = RH.isRogue and "energy" or RH.isMage and "mana" or "primary"
+      local resource = RH.isRogue and "energy" or RH.isMage and "mana"
+        or RH.isWarrior and "rage" or "primary"
       profile[resource] = type(profile[resource]) == "table" and profile[resource] or {}
       profile[resource].height = 20
       profile.health = type(profile.health) == "table" and profile.health or {}
