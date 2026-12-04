@@ -78,7 +78,7 @@ end}
 
 -- Load the HUD and its dependencies in manifest order and dispatch real Core events.
 local hudFiles = {
-  ["Core.lua"] = true, ["Style.lua"] = true, ["Rogue/Data.lua"] = true,
+  ["Core.lua"] = true, ["HUDProfiles.lua"] = true, ["Style.lua"] = true, ["Rogue/Data.lua"] = true,
   ["Druid/Forms.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true,
   ["Mage/HUD.lua"] = true, ["Rogue/HUD.lua"] = true, ["Druid/HUD.lua"] = true,
 }

@@ -1114,7 +1114,7 @@ do
       cooldownPresets = {{name = "Cat", nativeOverrides = overrides}},
     }}}
     VigilCharacterDB = {cooldownPresetID = 1}
-    for _, path in ipairs({"Core.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
+    for _, path in ipairs({"Core.lua", "HUDProfiles.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
       "CooldownIcons.lua", "Druid/Forms.lua", "Druid/Cooldowns.lua"}) do
       assert(loadfile(path))("Vigil", addon)
     end

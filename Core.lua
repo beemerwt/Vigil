@@ -403,13 +403,7 @@ RH.events:SetScript("OnEvent", function(_, event, ...)
       classStore.defaultsVersion = 1
     end
     MigrateSharedDefaults(classStore)
-    local active = classStore.active or "Default"
-    classStore.active = active
-    if type(classStore.profiles[active]) ~= "table" then classStore.profiles[active] = Copy(RH.defaults) end
-    RH.db = classStore.profiles[active]
-    Fill(RH.db, RH.defaults)
-    RH.NormalizeBarOrder(RH.db)
-    RH.db.profile = active
+    RH.HUDProfiles.LoadActive()
   end
   local list = listeners[event]
   if list then for index, fn in ipairs(list) do Run(event .. " " .. index, fn, event, ...) end end

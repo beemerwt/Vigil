@@ -4,6 +4,10 @@ Vigil displays cooldowns and auras in the World of Warcraft HUD.
 
 ## Language
 
+**HUD profile**
+
+A named set of HUD settings for one class. Changes to HUD settings are saved to the active profile for that class.
+
 **Entry spell ID**
 
 The spell or talent ID that identifies a cooldown editor entry. For Missile Barrage, the entry spell ID is the talent ID `400588`.
