@@ -4,6 +4,10 @@ Vigil displays cooldowns and auras in the World of Warcraft HUD.
 
 ## Language
 
+**HUD profile**
+
+A named set of HUD settings for one class. Changes to HUD settings are saved to the active profile for that class.
+
 **Entry spell ID**
 
 The spell or talent ID that identifies a cooldown editor entry. For Missile Barrage, the entry spell ID is the talent ID `400588`.
@@ -19,3 +23,7 @@ An optional highlight around a tracked aura icon in Vigil’s Essential spell ba
 **Timer Alert**
 
 An optional visual warning on an Essential aura icon when its remaining duration reaches the player’s threshold.
+
+**Essential row**
+
+The HUD row for cooldown and aura entries in the Essential category. For classes with form- or stance-dependent Essential rows, the active form or stance determines which row is visible.

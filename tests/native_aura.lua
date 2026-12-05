@@ -615,6 +615,8 @@ assert(flowRow.essentialFlow.members[2].visibleAura ~= oldAura and not oldAura.e
   "a unit border color edit must rebuild the locked native button")
 
 local buildMageCooldowns = events.PLAYER_LOGIN[1]
+assert(loadfile("HUDGCD.lua"))("Vigil", RH)
+assert(loadfile("HUDHealth.lua"))("Vigil", RH)
 assert(loadfile("Mage/HUD.lua"))("Vigil", RH)
 InCombatLockdown = function() return false end
 GetTime = function() return 10 end
@@ -1112,7 +1114,7 @@ do
       cooldownPresets = {{name = "Cat", nativeOverrides = overrides}},
     }}}
     VigilCharacterDB = {cooldownPresetID = 1}
-    for _, path in ipairs({"Core.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
+    for _, path in ipairs({"Core.lua", "HUDProfiles.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
       "CooldownIcons.lua", "Druid/Forms.lua", "Druid/Cooldowns.lua"}) do
       assert(loadfile(path))("Vigil", addon)
     end
@@ -1192,4 +1194,58 @@ do
   assert(RakeBorder(CustomIcons()) == "0.3,0.5,0.7,1",
     "a missing aura palette must fall back to the HUD icon border")
   print("PASS: fixed aura slots render with the normal border when the aura palette is missing")
+end
+
+-- Keep a combat-native alert in its stance row when the player changes stance.
+do
+  EnableNativeAlertAPI()
+  local first = #created + 1
+  local stance, combat = 17, false
+  UnitClass = function() return "Warrior", "WARRIOR" end
+  GetShapeshiftFormID = function() return stance end
+  InCombatLockdown = function() return combat end
+  IsPlayerSpell = function(id) return id == 772 end
+  C_Spell = {GetSpellTexture = function(id) return id end}
+  C_CooldownViewer = nil
+  VigilDB = {classes = {WARRIOR = {cooldownPresets = {{name = "Stance alerts", entries = {
+    {uid = 1, spellID = 772, auraID = 999, mode = "aura", row = "essential", position = 100,
+      unit = "target", auraKind = "debuff", timerAlert = true, timerAlertSeconds = 2, timerAlertEffect = "border"},
+  }}}}}}
+  VigilCharacterDB = {cooldownPresetID = 1}
+  local addon = {hud = Frame("HUD"), ReflowHUDStack = function() end}
+  for _, path in ipairs({"Core.lua", "HUDProfiles.lua", "Style.lua", "CooldownModel.lua", "CooldownAura.lua",
+    "CooldownIcons.lua", "Warrior/Stances.lua", "Warrior/Cooldowns.lua"}) do
+    assert(loadfile(path))("Vigil", addon)
+  end
+  local function Dispatch(event)
+    addon.events.scripts.OnEvent(addon.events, event)
+    assert(not addon.lastError, addon.lastError)
+  end
+
+  Dispatch("PLAYER_LOGIN")
+  local alerts = {}
+  for index = first, #created do
+    local frame = created[index]
+    local group = frame.groups.Vigil
+    if group and group.button.durationBinding and group.options.candidateFilters.includeSpellIDs[999] then
+      alerts[#alerts + 1] = group.button
+      SetNativeRemaining(group.button, 1)
+    end
+  end
+  assert(#alerts == 2, "Rend should bind its separately configured aura in Battle and Defensive")
+  assert(NativeAlertVisible(alerts[1], "border") and not NativeAlertVisible(alerts[2], "border"),
+    "only Battle should display its native alert at login")
+  local built = #created
+  combat, stance, restrictAlertChanges = true, 18, true
+  Dispatch("UPDATE_SHAPESHIFT_FORM")
+  assert(not NativeAlertVisible(alerts[1], "border") and NativeAlertVisible(alerts[2], "border"),
+    "the existing Defensive alert should take over during combat")
+  stance = 19
+  Dispatch("UPDATE_SHAPESHIFT_FORM")
+  assert(not NativeAlertVisible(alerts[1], "border") and not NativeAlertVisible(alerts[2], "border"),
+    "Berserker should hide both Rend alerts")
+  assert(#created == built and addon.CDM.ActivePresetID() == 1,
+    "stance switches must not rebuild native alert frames or change the preset")
+  restrictAlertChanges = false
+  print("PASS: Warrior native Timer Alert follows the active stance during combat")
 end
