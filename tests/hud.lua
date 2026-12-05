@@ -7,16 +7,21 @@ end
 
 for _, name in ipairs({
   "RegisterEvent", "SetFrameStrata", "SetMovable", "EnableMouse", "RegisterForDrag",
-  "HookScript", "SetClipsChildren", "SetFont", "SetTextColor", "SetJustifyH",
-  "SetMinMaxValues", "SetStatusBarColor", "SetScale", "SetTexCoord", "SetDesaturated",
-  "SetBlendMode",
+  "HookScript", "SetFont", "SetTextColor", "SetJustifyH",
+  "SetScale", "SetTexCoord", "SetDesaturated",
+  "SetBlendMode", "SetResizable", "SetClampedToScreen", "SetAutoFocus", "SetWordWrap",
+  "EnableMouseWheel", "EnableKeyboard", "SetScrollChild", "SetVerticalScroll",
+  "SetOrientation", "SetValueStep", "SetThumbTexture", "HasFocus", "GetVerticalScrollRange",
 }) do
   methods[name] = function() end
 end
 
 function methods:SetVertexColor(...) self.tint = {...} end
+function methods:SetStatusBarColor(...) self.barColor = {...} end
+function methods:SetClipsChildren(value) self.clipsChildren = value end
 function methods:SetAlpha(alpha) self.alpha = alpha end
 function methods:SetCooldown(_, duration) self.duration = duration end
+function methods:SetMinMaxValues(minimum, maximum) self.minimum, self.maximum = minimum, maximum end
 function methods:SetValue(value) self.value = value end
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:GetSize() return self.width, self.height end
@@ -38,21 +43,37 @@ function methods:ClearAllPoints() self.point, self.allPoints = nil, nil end
 function methods:SetTexture(texture) self.texture = texture end
 function methods:SetAtlas() self:SetSize(16, 16) end
 function methods:SetText(value) self.text = value end
+function methods:GetText() return self.text end
+function methods:GetStringWidth() return #(self.text or "") * 6 end
+function methods:GetRegions() return unpack(self.regions) end
+function methods:GetCenter() return 0, 0 end
+function methods:GetVerticalScroll() return 0 end
+function methods:SetFontString(label) self.label = label end
+function methods:GetFontString() return self.label end
+function methods:SetChecked(checked) self.checked = checked end
+function methods:GetChecked() return self.checked end
+function methods:SetEnabled(enabled) self.enabled = enabled end
+function methods:IsEnabled() return self.enabled ~= false end
 function methods:CreateTexture()
   local texture = Frame(self)
   self.regions[#self.regions + 1] = texture
   return texture
 end
-function methods:CreateFontString() return Frame(self) end
+function methods:CreateFontString()
+  local label = Frame(self)
+  self.regions[#self.regions + 1] = label
+  return label
+end
 function methods:GetStatusBarTexture()
   if not self.statusTexture then self.statusTexture = self:CreateTexture() end
   return self.statusTexture
 end
 function methods:SetStatusBarTexture(texture) self:GetStatusBarTexture():SetTexture(texture) end
 
-CreateFrame = function(_, _, parent)
+CreateFrame = function(_, name, parent)
   local frame = Frame(parent)
   if parent then parent.children[#parent.children + 1] = frame end
+  if name then _G[name] = frame end
   return frame
 end
 UIParent = Frame()
@@ -83,7 +104,7 @@ end}
 -- Load the HUD and its dependencies in manifest order and dispatch real Core events.
 local hudFiles = {
   ["Core.lua"] = true, ["HUDProfiles.lua"] = true, ["Style.lua"] = true, ["Rogue/Data.lua"] = true,
-  ["Druid/Forms.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true,
+  ["Druid/Forms.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true, ["HUDPredictions.lua"] = true,
   ["Warrior/Swings.lua"] = true, ["Warrior/HUD.lua"] = true, ["Mage/HUD.lua"] = true, ["Rogue/HUD.lua"] = true, ["Druid/HUD.lua"] = true,
 }
 
@@ -92,12 +113,14 @@ local warriorCooldownFiles = {
   ["Warrior/Stances.lua"] = true, ["Warrior/Cooldowns.lua"] = true,
 }
 
-local function LoadHUD(class, loadCooldowns)
+local function LoadHUD(class, loadCooldowns, loadSettings)
   UnitClass = function() return class, class end
   VigilDB, VigilCharacterDB = nil, nil
+  if loadSettings then SlashCmdList = {} end
   local addon = {}
   for path in io.lines("Vigil.toc") do
-    if hudFiles[path] or loadCooldowns and warriorCooldownFiles[path] then
+    if hudFiles[path] or loadCooldowns and warriorCooldownFiles[path]
+      or loadSettings and (path == "UIWidgets.lua" or path == "OptionsUI.lua" or path:match("/Options%.lua$")) then
       assert(loadfile(path))("Vigil", addon)
     end
   end
@@ -208,6 +231,365 @@ local classes = {
 
 for _, class in ipairs(classes) do TestGCD(unpack(class)) end
 print("PASS: GCD timing, preview, and profile changes across all four HUDs")
+
+local function VisibleTint(frame, red, green, blue)
+  if not frame:IsShown() then return end
+  for _, region in ipairs(frame.regions) do
+    local color = region.tint
+    if region:IsShown() and color and color[1] == red and color[2] == green and color[3] == blue then
+      return region
+    end
+  end
+  for _, child in ipairs(frame.children) do
+    local region = VisibleTint(child, red, green, blue)
+    if region then return region end
+  end
+end
+
+local function TestHealingPrediction(class)
+  now, gcdInfo, inCombat = 10, nil, false
+  local health, incoming, absorbs = 50, 0, 0
+  UnitHealth = function() return health end
+  UnitHealthMax = function() return 100 end
+  UnitGetIncomingHeals = function(unit, caster)
+    assert(unit == "player" and caster == nil, "healing should include every source on the player")
+    return incoming
+  end
+  UnitGetTotalHealAbsorbs = function() return absorbs end
+  local addon = LoadHUD(class)
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  Dispatch(addon, "PLAYER_LOGIN")
+  local bar = addon.healthBar
+  local function Overlay() return VisibleTint(bar, 0.55, 1, 0.65) end
+
+  incoming, absorbs = 35, 10
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  local overlay = Overlay()
+  assert(overlay and overlay.point[4] == 120 and overlay.width == 59.5,
+    class .. " should show incoming healing after absorbs, starting at current health")
+  health = 90
+  Dispatch(addon, "UNIT_HEALTH", "player")
+  assert(math.abs(Overlay().width - 23.8) < 0.001, "incoming healing should cap at full health")
+  absorbs = 40
+  Dispatch(addon, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+  assert(not Overlay(), "fully absorbed healing should clear the overlay")
+  incoming = secret
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  assert(not Overlay(), "unreadable incoming healing should clear the overlay")
+
+  addon.preview = true
+  Refresh(addon)
+  assert(Overlay(), "preview should show sample healing")
+  addon.preview = false
+  Refresh(addon)
+  assert(not Overlay(), "leaving preview should return to live values")
+  incoming, absorbs = 10, 0
+  addon.db.health.prediction = false
+  Refresh(addon)
+  assert(not Overlay(), "disabling healing prediction should hide the overlay")
+  UnitGetIncomingHeals, UnitGetTotalHealAbsorbs = nil, nil
+end
+
+for _, class in ipairs(classes) do TestHealingPrediction(class[1]) end
+print("PASS: incoming healing prediction across all four HUDs")
+
+local function TestProtectedHealingPrediction()
+  now, gcdInfo, inCombat = 10, nil, false
+  local health, incoming, absorbs = 50, 0, 10
+  local nativeReadFails
+  local protectHealth, protectHealing = true, true
+  local values = {}
+  local function Protect(value)
+    local token = setmetatable({}, getmetatable(secret))
+    values[token] = value
+    return token
+  end
+  local originalIsSecret = issecretvalue
+  issecretvalue = function(value) return values[value] ~= nil or originalIsSecret(value) end
+  UnitHealth = function() return protectHealth and Protect(health) or health end
+  UnitHealthMax = function() return protectHealth and Protect(100) or 100 end
+  UnitGetIncomingHeals = function() return protectHealing and Protect(incoming) or incoming end
+  UnitGetTotalHealAbsorbs = function() return protectHealing and Protect(absorbs) or absorbs end
+
+  Enum.UnitHealAbsorbMode = {ReducedByIncomingHeals = 0}
+  Enum.UnitIncomingHealClampMode = {MissingHealth = 0}
+  CreateUnitHealPredictionCalculator = function()
+    return {
+      SetHealAbsorbMode = function(self, mode) self.absorbMode = mode end,
+      SetIncomingHealClampMode = function(self, mode) self.clampMode = mode end,
+      SetIncomingHealOverflowPercent = function(self, overflow) self.overflow = overflow end,
+      GetMaximumHealth = function() return Protect(100) end,
+      GetIncomingHeals = function(self)
+        local amount = self.incoming
+        if self.absorbMode == Enum.UnitHealAbsorbMode.ReducedByIncomingHeals then
+          amount = math.max(0, amount - self.absorbs)
+        end
+        if self.clampMode == Enum.UnitIncomingHealClampMode.MissingHealth then
+          amount = math.min(amount, math.max(0, 100 * (self.overflow or 1) - self.health))
+        end
+        return Protect(amount)
+      end,
+    }
+  end
+  UnitGetDetailedHealPrediction = function(unit, healer, calculator)
+    if nativeReadFails then error("native heal prediction refused") end
+    assert(unit == "player" and healer == nil, "the prediction should include every source healing the player")
+    calculator.health, calculator.incoming, calculator.absorbs = health, incoming, absorbs
+  end
+
+  local addon = LoadHUD("DRUID")
+  Dispatch(addon, "PLAYER_LOGIN")
+  local healthBar = addon.healthBar
+  local function PredictionWidth(frame)
+    if not frame:IsShown() then return end
+    local color = frame.barColor
+    if color and color[1] == 0.55 and color[2] == 1 and color[3] == 0.65 then
+      local point = frame.point
+      assert(point and point[1] == "LEFT" and point[2] == healthBar:GetStatusBarTexture() and point[3] == "RIGHT",
+        "incoming healing should start at the right edge of actual health")
+      assert(frame.parent.clipsChildren and frame.parent.width == 238,
+        "the healing segment should be clipped inside the health bar")
+      assert(issecretvalue(frame.value) and issecretvalue(frame.maximum),
+        "the native widget should accept the protected heal amount and range")
+      return frame.width * values[frame.value] / values[frame.maximum]
+    end
+    for _, child in ipairs(frame.children) do
+      local width = PredictionWidth(child)
+      if width then return width end
+    end
+  end
+  local function AssertWidth(expected)
+    local width = PredictionWidth(healthBar) or 0
+    assert(math.abs(width - expected) < 0.001,
+      string.format("protected healing should display %.1f pixels, got %.1f", expected, width))
+  end
+
+  inCombat, incoming = true, 35
+  protectHealth = false
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(59.5)
+  protectHealth, protectHealing = true, false
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(59.5)
+  protectHealing = true
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(59.5)
+  health = 90
+  Dispatch(addon, "UNIT_HEALTH", "player")
+  AssertWidth(23.8)
+  health = 100
+  Dispatch(addon, "UNIT_HEALTH", "player")
+  AssertWidth(0)
+  health, absorbs = 50, 40
+  Dispatch(addon, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+  AssertWidth(0)
+  absorbs, incoming = 0, 35
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(83.3)
+  incoming = 0
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(0)
+
+  incoming = 25
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(59.5)
+  addon.preview = true
+  Refresh(addon)
+  AssertWidth(0)
+  assert(VisibleTint(healthBar, 0.55, 1, 0.65), "preview should replace the live native prediction")
+  addon.preview = false
+  Refresh(addon)
+  AssertWidth(59.5)
+  addon.db.health.prediction = false
+  Refresh(addon)
+  AssertWidth(0)
+
+  addon.db.health.prediction, nativeReadFails = true, true
+  protectHealth, protectHealing = false, false
+  Dispatch(addon, "UNIT_HEAL_PREDICTION", "player")
+  AssertWidth(0)
+  local fallback = assert(VisibleTint(healthBar, 0.55, 1, 0.65), "a failed native read should fall back to readable healing")
+  assert(fallback.width == 59.5, "fallback should preserve the prediction amount")
+
+  CreateUnitHealPredictionCalculator, UnitGetDetailedHealPrediction = nil, nil
+  UnitGetIncomingHeals, UnitGetTotalHealAbsorbs = nil, nil
+  issecretvalue, inCombat = originalIsSecret, false
+  UnitHealth = function() return 150000 end
+  UnitHealthMax = function() return 240000 end
+end
+
+TestProtectedHealingPrediction()
+print("PASS: native incoming healing prediction with protected values")
+
+local function AdvanceFrames(frame, elapsed)
+  if not frame:IsShown() then return end
+  if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, elapsed) end
+  for _, child in ipairs(frame.children) do AdvanceFrames(child, elapsed) end
+end
+
+local function TestManaPrediction(class)
+  now, gcdInfo, inCombat = 10, nil, false
+  local cast, channel, form
+  UnitCastingInfo = function()
+    if cast then return "Cast", nil, nil, 10000, 14000, nil, nil, nil, cast end
+  end
+  UnitChannelInfo = function()
+    if channel then return "Channel", nil, nil, 10000, 14000, nil, nil, channel end
+  end
+  GetShapeshiftFormID = function() return form end
+  C_Spell.GetSpellPowerCost = function(id)
+    assert(id == 456)
+    return {{type = Enum.PowerType.Energy, cost = 80},
+      {type = Enum.PowerType.Mana, cost = 25, costPerSec = 10}}
+  end
+
+  local addon = LoadHUD(class)
+  Dispatch(addon, "PLAYER_LOGIN")
+  local primary = addon.manaBar or addon.energyBar
+  local secondary = addon.secondaryBar
+  local function Overlay(bar) return VisibleTint(bar, 0.03, 0.11, 0.23) end
+
+  cast = 456
+  Dispatch(addon, "UNIT_SPELLCAST_START", "player")
+  local overlay = Overlay(primary)
+  assert(overlay and overlay:GetWidth() == 59.5,
+    class .. " should shade a quarter of the mana bar for a 25-mana cast")
+  local clip = overlay.point[2]
+  assert(overlay.point[1] == "BOTTOMRIGHT" and clip.allPoints == primary:GetStatusBarTexture() and clip.clipsChildren,
+    "mana cost should be anchored and clipped to the current mana fill")
+  if secondary then
+    assert(not Overlay(secondary), "caster-form background energy should have no mana overlay")
+    for _, catOrBear in ipairs({1, 5}) do
+      inCombat, form = true, catOrBear
+      Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+      assert(not Overlay(primary) and Overlay(secondary), "Cat and Bear should use secondary mana even in combat")
+    end
+    addon.db.secondary.enabled = false
+    Refresh(addon)
+    assert(not Overlay(secondary), "a disabled secondary bar should hide its prediction even in combat")
+    addon.db.secondary.enabled = true
+    inCombat = false
+    Dispatch(addon, "PLAYER_REGEN_ENABLED")
+    for _, manaForm in ipairs({31, 3}) do
+      form = manaForm
+      Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+      assert(Overlay(primary) and not Overlay(secondary), "Moonkin and travel forms should use primary mana")
+    end
+    addon.db.primary.enabled = false
+    Refresh(addon)
+    assert(not Overlay(primary) and not Overlay(secondary), "hidden primary mana should not move onto the energy bar")
+    addon.db.primary.enabled = true
+    Refresh(addon)
+  end
+
+  cast, channel = nil, 456
+  Dispatch(addon, "UNIT_SPELLCAST_CHANNEL_START", "player")
+  assert(math.abs(Overlay(primary):GetWidth() - 95.2) < 0.001, "show the total remaining cost when a channel starts")
+  now = 12
+  AdvanceFrames(addon.hud, 0.05)
+  assert(math.abs(Overlay(primary):GetWidth() - 47.6) < 0.001, "the predicted cost should shrink as the channel advances")
+  channel = nil
+  Dispatch(addon, "UNIT_SPELLCAST_INTERRUPTED", "player")
+  assert(not Overlay(primary), "an interrupted spell should clear the prediction")
+
+  local deferred
+  C_Timer = {After = function(_, callback) deferred = callback end}
+  cast = 456
+  Dispatch(addon, "UNIT_SPELLCAST_START", "player")
+  Dispatch(addon, "UNIT_SPELLCAST_INTERRUPTED", "player")
+  cast = nil
+  if deferred then deferred() end
+  assert(not Overlay(primary), "an interrupt should clear the overlay when cast info catches up after the event")
+  C_Timer = nil
+  cast = secret
+  Dispatch(addon, "UNIT_SPELLCAST_START", "player")
+  assert(not Overlay(primary), "an unreadable spell ID should have no overlay")
+  cast = nil
+
+  addon.preview = true
+  Refresh(addon)
+  assert(math.abs(Overlay(primary):GetWidth() - 47.6) < 0.001, "preview should show a sample mana cost")
+  if secondary then
+    form = 1
+    Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+    assert(Overlay(secondary) and not Overlay(primary) and secondary.barColor[1] == addon.db.colors.mana[1],
+      "Druid preview should put the sample cost over a mana-colored bar after changing form")
+  end
+  addon.preview = false
+  Refresh(addon)
+  assert(not Overlay(primary) and not (secondary and Overlay(secondary)), "leaving preview should clear the sample cost")
+  UnitCastingInfo, UnitChannelInfo, GetShapeshiftFormID, C_Spell.GetSpellPowerCost = nil, nil, nil, nil
+end
+
+TestManaPrediction("MAGE")
+TestManaPrediction("DRUID")
+print("PASS: mana prediction for Mage and form-dependent Druid mana bars")
+
+local function FindLabel(frame, text)
+  if not frame:IsShown() then return end
+  for _, region in ipairs(frame.regions) do
+    if region:GetText() == text then return frame end
+  end
+  for _, child in ipairs(frame.children) do
+    local owner = FindLabel(child, text)
+    if owner then return owner end
+  end
+end
+
+local function TestPredictionSettings(class)
+  now, gcdInfo, inCombat = 10, nil, false
+  local addon = LoadHUD(class, false, true)
+  local health = class == "MAGE" and {prediction = false, predictionColor = {0.2, 0.3, 0.4, 0.5}} or {}
+  VigilDB = {classes = {[class] = {active = "Default", profiles = {Default = {health = health}}}}}
+  Dispatch(addon, "PLAYER_LOGIN")
+  addon.HUDProfiles.Switch("Alternate")
+  addon.ShowOptions("bars")
+
+  local savedColor = {0.7, 0.4, 0.2, 0.9}
+  local function ChangePrediction(toggleLabel, colorLabel, shouldStartEnabled)
+    local toggle = FindLabel(VigilOptions, toggleLabel)
+    assert(toggle and toggle:GetChecked() == shouldStartEnabled, class .. " should expose " .. toggleLabel)
+    local colorRow = assert(FindLabel(VigilOptions, colorLabel), class .. " should expose " .. colorLabel)
+    local colorButton = assert(FindLabel(colorRow, "Choose"))
+    assert(colorButton:IsEnabled() == shouldStartEnabled, "color should be editable only when prediction is enabled")
+    if not shouldStartEnabled then
+      toggle:SetChecked(true)
+      toggle.scripts.OnClick(toggle)
+    end
+    ColorPickerFrame = {
+      SetupColorPickerAndShow = function(_, info) info.swatchFunc() end,
+      GetColorRGB = function() return unpack(savedColor, 1, 3) end,
+      GetColorAlpha = function() return savedColor[4] end,
+    }
+    colorButton.scripts.OnClick(colorButton)
+    ColorPickerFrame = nil
+    toggle:SetChecked(false)
+    toggle.scripts.OnClick(toggle)
+    assert(not colorButton:IsEnabled(), "turning prediction off should disable its color picker")
+  end
+
+  ChangePrediction("Predict incoming healing", "Healing prediction color", class ~= "MAGE")
+  local hasMana = class == "MAGE" or class == "DRUID"
+  if hasMana then
+    ChangePrediction("Predict mana spent by casts", "Mana prediction color", true)
+  else
+    assert(not FindLabel(VigilOptions, "Predict mana spent by casts"), "HUDs without a mana bar should have no mana toggle")
+  end
+  addon.HUDProfiles.Switch("Default")
+  assert(health.prediction == (class ~= "MAGE") and health.predictionColor[1] == (class == "MAGE" and 0.2 or 0.55),
+    "edits to another profile should preserve the original healing settings")
+  if hasMana then assert(addon.db.mana.prediction and addon.db.mana.predictionColor[1] == 0.03) end
+  addon.HUDProfiles.Switch("Alternate")
+  assert(not addon.db.health.prediction and addon.db.health.predictionColor[4] == 0.9,
+    "switching profiles should restore the edited healing toggle and color")
+  if hasMana then assert(not addon.db.mana.prediction and addon.db.mana.predictionColor[4] == 0.9) end
+end
+
+TestPredictionSettings("MAGE")
+TestPredictionSettings("DRUID")
+TestPredictionSettings("ROGUE")
+TestPredictionSettings("WARRIOR")
+print("PASS: prediction settings are editable and persist per HUD profile")
 
 local function TestHealthText(class)
   now, gcdInfo, inCombat = 10, nil, false

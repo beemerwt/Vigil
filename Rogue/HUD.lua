@@ -176,6 +176,7 @@ local function Build()
   swingOff:SetStatusBarColor(Color("swingOff"))
   RH.swingMain, RH.swingOff = swingMain, swingOff
 
+  RH.HUDPredictions.AttachHealth(health)
   RH.HUDGCD.Attach(energy, energyOverlay)
 
   hud:SetScript("OnUpdate", function(_, elapsed)

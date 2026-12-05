@@ -74,7 +74,9 @@ local function Dependency(path)
   local parents = {cast = true, health = true, energy = true, mana = true, primary = true,
     secondary = true, combo = true, swing = true, gcd = true, poison = true,
     hints = true, sounds = true, shift = true, omen = true}
-  if parents[root] and child ~= "enabled" then required[#required + 1] = root .. ".enabled" end
+  if parents[root] and child ~= "enabled" and not (root == "mana" and RH.isDruid) then
+    required[#required + 1] = root .. ".enabled"
+  end
   if root == "style" and (child == "iconBorderSize" or child == "iconBorderColor") then
     required[#required + 1] = "style.ownIconBorder"
   end

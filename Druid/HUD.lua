@@ -49,6 +49,7 @@ local function Bar(parent, colorKind)
 end
 
 local hud, energy, secondary, health, combo, swingMain, swingOff
+local UpdateManaPrediction
 local energyText, secondaryText, healthText, healthPercentText
 local combatGradient, indicatorGroup, pvpIcon, combatIcon, pvpAtlas
 local pvpNativeWidth, pvpNativeHeight, combatNativeWidth, combatNativeHeight
@@ -171,6 +172,10 @@ local function Build()
   swingOff:SetStatusBarColor(Color("swingOff"))
   RH.swingMain, RH.swingOff = swingMain, swingOff
 
+  RH.HUDPredictions.AttachHealth(health)
+  UpdateManaPrediction = RH.HUDPredictions.AttachMana({primary = energy, secondary = secondary}, function()
+    return RH.FormPowerType() == (Enum.PowerType.Mana or 0) and "primary" or "secondary"
+  end)
   RH.HUDGCD.Attach(energy, energyOverlay)
 
   hud:SetScript("OnUpdate", function(_, elapsed)
@@ -198,6 +203,7 @@ function RH.UpdateResources()
     health:SetValue(75)
     Health.SetText(healthText, healthPercentText, 75, 75)
     RH.UpdateEnergyColor()
+    UpdateManaPrediction()
     return
   end
   local powerType = RH.FormPowerType()
@@ -206,22 +212,20 @@ function RH.UpdateResources()
   RH.Safe(energy.SetValue, energy, amount)
   local ok, shown = pcall(string.format, "%s", amount)
   energyText:SetText(ok and shown or "")
-  local secondType, secondKey
-  if RH.formKind == "cat" or RH.formKind == "bear" then
-    secondType, secondKey = Enum.PowerType.Mana or 0, "mana"
+  local secondType
+  if powerType ~= (Enum.PowerType.Mana or 0) then
+    secondType = Enum.PowerType.Mana or 0
   elseif RH.formKind ~= "moonkin" then
-    secondType, secondKey = Enum.PowerType.Energy or 3, "energy"
+    secondType = Enum.PowerType.Energy or 3
   end
   if secondType then
     local value, maxValue = UnitPower("player", secondType), UnitPowerMax("player", secondType)
     RH.Safe(secondary.SetMinMaxValues, secondary, 0, maxValue)
     RH.Safe(secondary.SetValue, secondary, value)
-    secondary:SetStatusBarColor(Color(secondKey))
     secondaryText:SetText("")
   else
     secondary:SetMinMaxValues(0, 1)
     secondary:SetValue(0)
-    secondary:SetStatusBarColor(0.08, 0.08, 0.08)
     secondaryText:SetText("")
   end
   local pointsType = Enum.PowerType.ComboPoints or 4
@@ -233,6 +237,7 @@ function RH.UpdateResources()
   RH.Safe(health.SetValue, health, h)
   Health.SetText(healthText, healthPercentText, h, Health.Percent(h, maxH))
   RH.UpdateEnergyColor()
+  UpdateManaPrediction()
 end
 
 function RH.UpdateEnergyMarks() end
@@ -279,7 +284,11 @@ function RH.UpdateEnergyColor()
   if RH.db.omen.enabled and RH.clearcastingActive then energy:SetStatusBarColor(0.3, 0.9, 1)
   elseif key == "energy" and stealthed then energy:SetStatusBarColor(0.75, 0.4, 0.95)
   else energy:SetStatusBarColor(Color(key)) end
-  if RH.formKind == "caster" or RH.formKind == "travel" then
+  if key ~= "mana" then
+    secondary:SetStatusBarColor(Color("mana"))
+  elseif RH.formKind == "moonkin" then
+    secondary:SetStatusBarColor(0.08, 0.08, 0.08)
+  else
     if stealthed then secondary:SetStatusBarColor(0.75, 0.4, 0.95)
     else secondary:SetStatusBarColor(Color("energy")) end
   end

@@ -103,11 +103,9 @@ local mageDefaults = {
     text = {1, 1, 1, 1}, accent = {0.62, 0.74, 0.9, 1},
   },
   barOrder = {"essential", "health", "mana", "utility"},
-  mana = {enabled = true, height = 20, text = true, fontSize = 12,
-    prediction = true, predictionColor = {0.03, 0.11, 0.23, 0.7}},
+  mana = {enabled = true, height = 20, text = true, fontSize = 12},
   health = {
     enabled = true, height = 20, text = true, mode = "percent", fontSize = 12,
-    prediction = true, predictionColor = {0.55, 1, 0.65, 0.8},
     combatIndicator = true, combatBottom = {1, 0, 0, 0.7}, combatTop = {1, 0, 0, 0},
     pvpIndicator = true,
   },
@@ -145,6 +143,7 @@ if RH.isDruid then
     barOrder = {"essential", "combo", "health", "primary", "secondary", "swing", "utility"},
     primary = {enabled = true, height = 20, text = true, fontSize = 12},
     secondary = {enabled = true, height = 6},
+    mana = {},
     combo = {enabled = true, height = 9, gap = 2},
     health = {enabled = true, height = 20, text = true, mode = "percent", fontSize = 12,
       combatIndicator = true, combatBottom = {1,0,0,0.7}, combatTop = {1,0,0,0},
@@ -194,6 +193,13 @@ if RH.isWarrior then
   RH.defaults.cast.color = {0.78, 0.61, 0.43, 1}
   RH.defaults.darkColors = Copy(RH.defaults.colors)
   RH.defaults.darkColors.rage = {0.60, 0.19, 0.18, 1}
+end
+
+RH.defaults.health.prediction = true
+RH.defaults.health.predictionColor = {0.55, 1, 0.65, 0.8}
+if RH.defaults.mana then
+  RH.defaults.mana.prediction = true
+  RH.defaults.mana.predictionColor = {0.03, 0.11, 0.23, 0.7}
 end
 
 local function Fill(tableValue, defaults)

@@ -25,6 +25,7 @@ Warrior/Stances.lua
 Style.lua
 HUDGCD.lua
 HUDHealth.lua
+HUDPredictions.lua
 Rogue/HUD.lua
 Mage/HUD.lua
 Druid/HUD.lua

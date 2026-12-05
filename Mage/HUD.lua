@@ -45,9 +45,7 @@ end
 
 local hud, mana, health
 local manaText, healthText, healthPercentText
-local manaPrediction, manaPredictionClip, healthPrediction
-local cachedManaMax
-local predictionChannel, predictionElapsed = false, 0
+local UpdateManaPrediction
 local combatGradient, pvpIcon, pvpAtlas
 
 local function Build()
@@ -72,13 +70,6 @@ local function Build()
   RH.hud = hud
 
   mana = Bar(hud, "mana")
-  manaPredictionClip = CreateFrame("Frame", nil, mana)
-  manaPredictionClip:SetAllPoints(mana:GetStatusBarTexture())
-  manaPredictionClip:SetClipsChildren(true)
-  manaPredictionClip:SetFrameLevel(mana:GetFrameLevel() + 1)
-  manaPrediction = manaPredictionClip:CreateTexture(nil, "ARTWORK")
-  manaPrediction:SetTexture(WHITE)
-  manaPrediction:Hide()
   local manaOverlay = CreateFrame("Frame", nil, mana)
   manaOverlay:SetAllPoints(mana)
   manaOverlay:SetFrameLevel(mana:GetFrameLevel() + 8)
@@ -86,16 +77,7 @@ local function Build()
   manaText:SetPoint("CENTER")
   RH.manaBar = mana
   RH.manaText = manaText
-  RH.manaPrediction = manaPrediction
-  mana:SetScript("OnUpdate", function(_, elapsed)
-    if not predictionChannel then return end
-    predictionElapsed = predictionElapsed + elapsed
-    if predictionElapsed >= 0.05 then predictionElapsed = 0 RH.UpdatePredictions() end
-  end)
   health = Bar(hud, "health")
-  healthPrediction = health:CreateTexture(nil, "OVERLAY", nil, 4)
-  healthPrediction:SetTexture(WHITE)
-  healthPrediction:Hide()
   combatGradient = health:CreateTexture(nil, "OVERLAY", nil, 3)
   combatGradient:SetTexture(WHITE)
   combatGradient:SetAllPoints(health)
@@ -116,114 +98,9 @@ local function Build()
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
 
+  RH.HUDPredictions.AttachHealth(health)
+  UpdateManaPrediction = RH.HUDPredictions.AttachMana({mana = mana})
   RH.HUDGCD.Attach(mana, manaOverlay)
-end
-
-local function PlainValue(v)
-  return not RH.IsSecret(v) and type(v) == "number" and v or nil
-end
-
-local function DrawPrediction(bar, region, startValue, amount, maximum, color)
-  if not startValue or not amount or not maximum or maximum <= 0 then region:Hide() return end
-  local inset = math.max(0, RH.db.style.borderSize or 0) * RH.Style.Pixel(bar)
-  local width = bar:GetWidth() - 2 * inset
-  local height = bar:GetHeight() - 2 * inset
-  local from = math.max(0, math.min(1, startValue / maximum))
-  local to = math.max(0, math.min(1, (startValue + amount) / maximum))
-  if width <= 0 or height <= 0 or to <= from then region:Hide() return end
-  region:ClearAllPoints()
-  region:SetPoint("TOPLEFT", bar, "TOPLEFT", inset + width * from, -inset)
-  region:SetSize(width * (to - from), height)
-  region:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-  region:Show()
-end
-
-local function DrawManaPrediction(cost, maximum, color)
-  if not cost or cost <= 0 or not maximum or maximum <= 0 then manaPrediction:Hide() return end
-  local inset = math.max(0, RH.db.style.borderSize or 0) * RH.Style.Pixel(mana)
-  local width = mana:GetWidth() - 2 * inset
-  if width <= 0 then manaPrediction:Hide() return end
-  manaPrediction:ClearAllPoints()
-  manaPrediction:SetPoint("TOPRIGHT", manaPredictionClip, "TOPRIGHT")
-  manaPrediction:SetPoint("BOTTOMRIGHT", manaPredictionClip, "BOTTOMRIGHT")
-  manaPrediction:SetWidth(math.min(1, cost / maximum) * width)
-  manaPrediction:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-  manaPrediction:Show()
-end
-
-local function ManaCost(spellID)
-  if not (C_Spell and C_Spell.GetSpellPowerCost) or not spellID then return nil end
-  local costs = RH.Safe(C_Spell.GetSpellPowerCost, spellID)
-  if type(costs) ~= "table" or RH.IsSecret(costs) then return nil end
-  local manaType = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
-  for _, entry in ipairs(costs) do
-    if type(entry) == "table" and not RH.IsSecret(entry) and RH.Plain(entry.type) == manaType then
-      local requiredAura = PlainValue(entry.requiredAuraID)
-      local hasAura = RH.Plain(entry.hasRequiredAura)
-      if not RH.IsSecret(entry.requiredAuraID) and
-        (requiredAura == nil or requiredAura == 0 or hasAura == true) then
-        return PlainValue(entry.cost), PlainValue(entry.costPerSec)
-      end
-    end
-  end
-end
-
-function RH.UpdatePredictions()
-  if not (manaPrediction and healthPrediction and RH.db) then return end
-  local db = RH.db
-  predictionChannel = false
-  manaPrediction:Hide()
-  healthPrediction:Hide()
-  if not db.enabled then return end
-  if RH.preview then
-    if db.mana.enabled and db.mana.prediction then
-      DrawManaPrediction(20, 100, db.mana.predictionColor)
-    end
-    if db.health.enabled and db.health.prediction then
-      DrawPrediction(health, healthPrediction, 75, 17, 100, db.health.predictionColor)
-    end
-    return
-  end
-  if db.health.enabled and db.health.prediction and UnitGetIncomingHeals then
-    local current = PlainValue(RH.Safe(UnitHealth, "player"))
-    local maximum = PlainValue(RH.Safe(UnitHealthMax, "player"))
-    local incoming = PlainValue(RH.Safe(UnitGetIncomingHeals, "player"))
-    local absorbs = UnitGetTotalHealAbsorbs and PlainValue(RH.Safe(UnitGetTotalHealAbsorbs, "player")) or 0
-    if incoming and absorbs then
-      DrawPrediction(health, healthPrediction, current, math.max(0, incoming - absorbs), maximum,
-        db.health.predictionColor)
-    end
-  end
-  if not (db.mana.enabled and db.mana.prediction) then return end
-  local manaType = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
-  local maximum = PlainValue(RH.Safe(UnitPowerMax, "player", manaType))
-  if maximum and maximum > 0 then cachedManaMax = maximum else maximum = cachedManaMax end
-  if not maximum then return end
-  local castName, castSpell = RH.Safe(function()
-    local name, _, _, _, _, _, _, _, spellID = UnitCastingInfo("player")
-    return name, spellID
-  end)
-  local channel = false
-  local startTime, endTime
-  if not castName then
-    castName, castSpell, startTime, endTime = RH.Safe(function()
-      local name, _, _, startMS, endMS, _, _, spellID = UnitChannelInfo("player")
-      return name, spellID, startMS, endMS
-    end)
-    channel = castName ~= nil
-  end
-  if not castName then return end
-  local cost, costPerSec = ManaCost(RH.Plain(castSpell))
-  if channel then
-    predictionChannel = true
-    startTime, endTime = PlainValue(startTime), PlainValue(endTime)
-    if not startTime or not endTime or endTime <= startTime then return end
-    if costPerSec and costPerSec > 0 then
-      cost = costPerSec / 100 * maximum * math.max(0, endTime / 1000 - GetTime())
-    else return end
-  end
-  if not cost or cost <= 0 then return end
-  DrawManaPrediction(cost, maximum, db.mana.predictionColor)
 end
 
 function RH.UpdateResources()
@@ -235,7 +112,7 @@ function RH.UpdateResources()
     health:SetMinMaxValues(0, 100)
     health:SetValue(75)
     Health.SetText(healthText, healthPercentText, 75, 75)
-    RH.UpdatePredictions()
+    UpdateManaPrediction()
     return
   end
   local manaType = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
@@ -250,7 +127,7 @@ function RH.UpdateResources()
   if maxH then health:SetMinMaxValues(0, maxH) end
   if h then health:SetValue(h) end
   Health.SetText(healthText, healthPercentText, h, Health.Percent(h, maxH))
-  RH.UpdatePredictions()
+  UpdateManaPrediction()
 end
 
 local function StackGap()
@@ -377,8 +254,6 @@ local function Layout()
   hud:SetScale(db.scale)
   hud:SetAlpha(db.alpha)
   for _, bar in ipairs({mana, health}) do RH.Style.ApplyBar(bar) end
-  manaPredictionClip:ClearAllPoints()
-  manaPredictionClip:SetAllPoints(mana:GetStatusBarTexture())
   health:SetStatusBarColor(Color("health"))
   RH.UpdateManaColor()
   RH.Style.Text(manaText, db.mana.fontSize)
@@ -430,15 +305,6 @@ RH.On("UNIT_POWER_FREQUENT", function(_, unit) if unit == "player" then RH.Updat
 RH.On("UNIT_MAXPOWER", function(_, unit) if unit == "player" then RH.UpdateResources() end end)
 RH.On("UNIT_HEALTH", function(_, unit) if unit == "player" then RH.UpdateResources() end end)
 RH.On("UNIT_MAXHEALTH", function(_, unit) if unit == "player" then RH.UpdateResources() end end)
-RH.On("UNIT_HEAL_PREDICTION", function(_, unit) if unit == "player" then RH.UpdatePredictions() end end)
-RH.On("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", function(_, unit) if unit == "player" then RH.UpdatePredictions() end end)
-for _, event in ipairs({
-  "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
-  "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
-  "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_STOP",
-}) do
-  RH.On(event, function(_, unit) if unit == "player" then RH.UpdatePredictions() end end)
-end
 RH.On("PLAYER_ENTERING_WORLD", RH.UpdateResources)
 RH.On("PLAYER_ENTERING_WORLD", RH.UpdateHealthIndicators)
 RH.On("ZONE_CHANGED_NEW_AREA", RH.UpdateHealthIndicators)
