@@ -68,6 +68,7 @@ local function Build()
 
   RH.rageBar, RH.rageText = rage, rageText
   RH.healthBar, RH.healthText, RH.healthPercentText = health, healthText, healthPercentText
+  RH.HUDPredictions.AttachHealth(health)
   RH.HUDGCD.Attach(rage, rageOverlay)
   swing = CreateFrame("Frame", nil, hud)
   RH.swingMain, RH.swingOff = Bar(swing), Bar(swing)
