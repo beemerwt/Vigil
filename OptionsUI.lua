@@ -402,10 +402,13 @@ function UI.TextInput(label, value, onSave)
   return edit
 end
 
-function UI.GlobalSettings()
-  UI.Header("GLOBAL SETTINGS")
+function UI.IndicatorOptions()
   UI.Checkbox(UI.Row(), "PvP flag icon", RH.globalSettings.pvpIndicator, function(checked)
     RH.globalSettings.pvpIndicator = checked
+    RH.Refresh()
+  end)
+  UI.Checkbox(UI.Row(), "Combat icon", RH.globalSettings.combatIcon, function(checked)
+    RH.globalSettings.combatIcon = checked
     RH.Refresh()
   end)
 end

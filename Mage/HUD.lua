@@ -91,7 +91,7 @@ local function Build()
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
   healthPercentText:Hide()
-  RH.HUDHealth.AttachPvPFlag(health, healthOverlay)
+  Health.AttachIndicators(hud, health, healthOverlay, mana, "mana")
   RH.healthBar = health
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText

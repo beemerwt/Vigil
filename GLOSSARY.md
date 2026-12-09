@@ -6,7 +6,7 @@ Vigil displays cooldowns and auras in the World of Warcraft HUD.
 
 **HUD profile**
 
-A named set of HUD settings for one class. Changes to HUD settings are saved to the active profile for that class.
+A named set of class-specific HUD settings. Changes to those settings are saved to the active profile for that class.
 
 **Global settings profile**
 
