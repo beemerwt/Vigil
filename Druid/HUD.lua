@@ -46,8 +46,7 @@ end
 local hud, energy, secondary, health, combo, swingMain, swingOff
 local UpdateManaPrediction
 local energyText, secondaryText, healthText, healthPercentText
-local combatGradient, pvpIcon, combatIcon
-local PositionCombatIcon
+local combatGradient
 local energyMarks = {}
 local swingStart = {main = 0, off = 0}
 local swingDuration = {main = nil, off = nil}
@@ -136,13 +135,7 @@ local function Build()
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
   healthPercentText:Hide()
-  pvpIcon = RH.HUDHealth.AttachPvPFlag(health, healthOverlay, function() PositionCombatIcon() end)
-  local combatOverlay = CreateFrame("Frame", nil, hud)
-  combatOverlay:SetAllPoints(hud)
-  combatOverlay:SetFrameLevel(healthOverlay:GetFrameLevel())
-  combatIcon = combatOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
-  combatIcon:SetAtlas("combat_swords-icon", true)
-  combatIcon:Hide()
+  Health.AttachIndicators(hud, health, healthOverlay, energy, "primary")
   RH.healthBar = health
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
@@ -369,26 +362,9 @@ local function PositionStack(updateCastbar)
   end
   RH.hudStackTop = highest or 0
   RH.hudStackBottom = lowest or -hud:GetHeight()
-  PositionCombatIcon()
   if updateCastbar and RH.PositionCastbar then RH.PositionCastbar() end
 end
 RH.ReflowHUDStack = function() PositionStack(false) end
-
-PositionCombatIcon = function()
-  if not combatIcon:IsShown() then return end
-  combatIcon:ClearAllPoints()
-  local db = RH.db
-  if pvpIcon:IsShown() then
-    combatIcon:SetPoint("TOPLEFT", pvpIcon, "BOTTOMLEFT", 0, -2)
-  elseif db.health.enabled ~= db.primary.enabled then
-    combatIcon:SetPoint("LEFT", db.health.enabled and health or energy, "RIGHT", 4, 0)
-  else
-    local gap = db.stackGap
-    local aboveHealth = db.combo.enabled and db.combo.height + gap or 0
-    local gapMidpoint = -aboveHealth - db.health.height - gap / 2
-    combatIcon:SetPoint("LEFT", hud, "TOPRIGHT", 4, gapMidpoint)
-  end
-end
 
 function RH.UpdateHealthIndicators()
   if not health or not RH.db then return end
@@ -406,9 +382,6 @@ function RH.UpdateHealthIndicators()
   end
   local inCombat = UnitAffectingCombat and RH.Plain(RH.Safe(UnitAffectingCombat, "player")) == true
   combatGradient:SetShown(visible and db.health.combatIndicator and (RH.preview or inCombat))
-
-  combatIcon:SetShown(db.enabled and db.health.combatIcon and (RH.preview or inCombat))
-  PositionCombatIcon()
 end
 
 local function Layout()

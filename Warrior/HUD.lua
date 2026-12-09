@@ -65,7 +65,7 @@ local function Build()
   healthPercentText = RH.NewText(healthOverlay, 12)
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
-  Health.AttachPvPFlag(health, healthOverlay)
+  Health.AttachIndicators(hud, health, healthOverlay, rage, "rage")
 
   RH.rageBar, RH.rageText = rage, rageText
   RH.healthBar, RH.healthText, RH.healthPercentText = health, healthText, healthPercentText

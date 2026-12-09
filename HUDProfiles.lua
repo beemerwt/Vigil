@@ -26,8 +26,11 @@ function RH.ExportProfile()
 end
 
 local function Activate(name, profile)
-  -- Legacy class profiles may contain this now-global setting.
-  if type(profile.health) == "table" then profile.health.pvpIndicator = nil end
+  -- Discard retired per-profile settings from saved profiles and old imports.
+  if type(profile.health) == "table" then
+    profile.health.pvpIndicator = nil
+    profile.health.combatIcon = nil
+  end
   RH.store.profiles[name] = profile
   RH.store.active = name
   RH.db = profile

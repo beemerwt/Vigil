@@ -562,7 +562,8 @@ local function TestPvPFlag(class)
   UnitIsPVP = function() return flagged end
   UnitAffectingCombat = function() return inCombat end
   local addon = LoadHUD(class, false, true)
-  VigilDB = {classes = {[class] = {profiles = {Default = {health = {pvpIndicator = false}}}}}}
+  local legacyHealth = {pvpIndicator = false, combatIcon = false}
+  VigilDB = {classes = {[class] = {profiles = {Default = {health = legacyHealth}}}}}
   Dispatch(addon, "PLAYER_LOGIN")
   local flag = assert(FindAtlas(addon.hud, "UI-HUD-UnitFrame-SmallCircle-Alliance"))
   assert(flag:IsShown() and flag:GetWidth() == 16 and flag:GetHeight() == 16,
@@ -576,23 +577,20 @@ local function TestPvPFlag(class)
   addon.preview = true
   Refresh(addon)
   assert(flag:IsShown())
-  local swords = FindAtlas(addon.hud, "combat_swords-icon")
-  if class == "DRUID" or class == "ROGUE" then
-    assert(swords:IsShown() and swords.point[1] == "TOPLEFT" and swords.point[2] == flag
-      and swords.point[3] == "BOTTOMLEFT" and swords.point[5] < 0,
-      "combat swords should clear the flag in preview")
-    addon.db.health.combatIcon = false
-    Refresh(addon)
-    assert(flag:IsShown() and not swords:IsShown(), "the swords toggle should affect only the swords")
-    addon.db.health.combatIcon = true
-    addon.preview, inCombat, flagged = false, true, true
-    Dispatch(addon, "PLAYER_REGEN_DISABLED")
-    assert(flag:IsShown() and swords:IsShown() and swords.point[2] == flag)
-    flagged = false
-    Dispatch(addon, "PLAYER_FLAGS_CHANGED")
-    assert(not flag:IsShown() and swords:IsShown() and swords.point[2] ~= flag)
-    addon.preview, inCombat = true, false
-  end
+  local swords = assert(FindAtlas(addon.hud, "combat_swords-icon"), class .. " should have the combat icon")
+  assert(swords:IsShown() and swords.point[1] == "TOPLEFT" and swords.point[2] == flag
+    and swords.point[3] == "BOTTOMLEFT" and swords.point[5] < 0,
+    "combat swords should default to enabled and clear the flag in preview")
+  addon.preview, inCombat, flagged = false, true, true
+  Dispatch(addon, "PLAYER_REGEN_DISABLED")
+  assert(flag:IsShown() and swords:IsShown() and swords.point[2] == flag)
+  flagged = false
+  Dispatch(addon, "PLAYER_FLAGS_CHANGED")
+  assert(not flag:IsShown() and swords:IsShown() and swords.point[2] ~= flag)
+  inCombat = false
+  Dispatch(addon, "PLAYER_REGEN_ENABLED")
+  assert(not swords:IsShown(), "combat swords should hide after leaving combat")
+  addon.preview = true
   addon.db.health.enabled = false
   Refresh(addon)
   assert(not flag:IsShown(), "the flag should require the health bar")
@@ -603,35 +601,63 @@ local function TestPvPFlag(class)
   assert(flag.atlas == "UI-HUD-UnitFrame-SmallCircle-Horde" and flag:GetWidth() == 19 and flag:GetHeight() == 21)
 
   addon.ShowOptions("general")
+  assert(not FindLabel(VigilOptions, "PvP flag icon"))
+  addon.ShowOptions("bars")
+  assert(FindLabel(VigilOptions, "INDICATORS"))
+  assert(not FindLabel(VigilOptions, "HEALTH INDICATORS"))
   local toggle = assert(FindLabel(VigilOptions, "PvP flag icon"))
+  local flagRow = toggle.parent
+  assert(flagRow.section == "INDICATORS")
+  local combatToggle = assert(FindLabel(VigilOptions, "Combat icon"))
+  local combatRow = combatToggle.parent
+  assert(combatRow.section == "INDICATORS" and combatToggle:GetChecked())
+  local rows = flagRow.parent.children
+  for index, row in ipairs(rows) do
+    if row == flagRow then
+      assert(rows[index + 1] == combatRow, "the PvP flag should appear directly above the combat icon")
+      break
+    end
+  end
   assert(toggle:GetChecked())
   toggle:SetChecked(false)
   toggle.scripts.OnClick(toggle)
   assert(not flag:IsShown() and VigilDB.globalSettings.pvpIndicator == false)
-  if swords then assert(swords:IsShown() and swords.point[2] ~= flag) end
+  assert(swords:IsShown() and swords.point[2] ~= flag)
+  toggle:SetChecked(true)
+  toggle.scripts.OnClick(toggle)
+  combatToggle:SetChecked(false)
+  combatToggle.scripts.OnClick(combatToggle)
+  assert(flag:IsShown() and not swords:IsShown() and VigilDB.globalSettings.combatIcon == false)
+  toggle:SetChecked(false)
+  toggle.scripts.OnClick(toggle)
   addon.HUDProfiles.Switch("Alternate")
   addon.HUDProfiles.Reset()
   assert(not flag:IsShown() and addon.db.health.pvpIndicator == nil)
-  local oldCode = "VIG1:" .. class .. ":6865616C74682E707670496E64696361746F72:b:74727565"
+  local oldCode = "VIG1:" .. class .. ":6865616C74682E707670496E64696361746F72:b:74727565;"
+    .. "6865616C74682E636F6D62617449636F6E:b:74727565"
   local originalDate = date
   date = function() return "20261208-120000" end
   assert(addon.ImportProfile(oldCode))
   date = originalDate
   assert(not flag:IsShown() and addon.db.health.pvpIndicator == nil)
+  assert(not swords:IsShown() and VigilDB.globalSettings.combatIcon == false and addon.db.health.combatIcon == nil)
   assert(not addon.ExportProfile():find("6865616C74682E707670496E64696361746F72", 1, true))
+  assert(not addon.ExportProfile():find("6865616C74682E636F6D62617449636F6E", 1, true))
   local shared = VigilDB.globalSettings
-  local otherClass = class == "MAGE" and "WARRIOR" or "MAGE"
+  local otherClass = ({MAGE = "WARRIOR", WARRIOR = "DRUID", DRUID = "ROGUE", ROGUE = "MAGE"})[class]
   addon = LoadHUD(otherClass)
   VigilDB = {globalSettings = shared}
-  flagged = true
+  flagged, inCombat = true, true
   Dispatch(addon, "PLAYER_LOGIN")
   flag = assert(FindAtlas(addon.hud, "UI-HUD-UnitFrame-SmallCircle-Horde"))
   assert(not flag:IsShown(), "the account-wide opt-out should survive login on another class")
+  swords = assert(FindAtlas(addon.hud, "combat_swords-icon"))
+  assert(not swords:IsShown(), "the combat icon opt-out should survive login on another class")
   UnitFactionGroup, UnitIsPVP, UnitAffectingCombat = nil, nil, nil
 end
 
 for _, class in ipairs(classes) do TestPvPFlag(class[1]) end
-print("PASS: account-wide PvP flag settings and Mage placement across all four HUDs")
+print("PASS: account-wide PvP and combat icon settings and visibility across all four HUDs")
 
 local function TestPredictionSettings(class)
   now, gcdInfo, inCombat = 10, nil, false
