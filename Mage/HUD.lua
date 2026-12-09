@@ -46,7 +46,7 @@ end
 local hud, mana, health
 local manaText, healthText, healthPercentText
 local UpdateManaPrediction
-local combatGradient, pvpIcon, pvpAtlas
+local combatGradient
 
 local function Build()
   hud = CreateFrame("Frame", "VigilFrame", UIParent)
@@ -91,9 +91,7 @@ local function Build()
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
   healthPercentText:Hide()
-  pvpIcon = healthOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
-  pvpIcon:SetPoint("LEFT", health, "RIGHT", 4, 0)
-  pvpIcon:Hide()
+  RH.HUDHealth.AttachPvPFlag(health, healthOverlay)
   RH.healthBar = health
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
@@ -225,16 +223,6 @@ function RH.UpdateHealthIndicators()
   end
   local inCombat = UnitAffectingCombat and RH.Plain(RH.Safe(UnitAffectingCombat, "player")) == true
   combatGradient:SetShown(visible and db.health.combatIndicator and (RH.preview or inCombat))
-
-  local faction = RH.Plain(RH.Safe(UnitFactionGroup, "player"))
-  local atlas = faction == "Alliance" and "UI-HUD-UnitFrame-SmallCircle-Alliance"
-    or faction == "Horde" and "UI-HUD-UnitFrame-SmallCircle-Horde" or nil
-  if atlas and atlas ~= pvpAtlas then
-    pvpIcon:SetAtlas(atlas, true)
-    pvpAtlas = atlas
-  end
-  local flagged = UnitIsPVP and RH.Plain(RH.Safe(UnitIsPVP, "player")) == true
-  pvpIcon:SetShown(visible and db.health.pvpIndicator and atlas ~= nil and (RH.preview or flagged))
 end
 
 function RH.UpdateManaColor()

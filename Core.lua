@@ -51,7 +51,7 @@ RH.defaults = {
   health = {
     enabled = true, height = 20, text = true, mode = "percent", fontSize = 12,
     combatIndicator = true, combatBottom = {1, 0, 0, 0.7}, combatTop = {1, 0, 0, 0},
-    pvpIndicator = true, combatIcon = true,
+    combatIcon = true,
   },
   swing = {enabled = true, height = 3, hideBlizzardRanged = true},
   gcd = {enabled = true, color = {0.35, 0.9, 1, 1}},
@@ -107,7 +107,6 @@ local mageDefaults = {
   health = {
     enabled = true, height = 20, text = true, mode = "percent", fontSize = 12,
     combatIndicator = true, combatBottom = {1, 0, 0, 0.7}, combatTop = {1, 0, 0, 0},
-    pvpIndicator = true,
   },
   gcd = {enabled = true, color = {0.35, 0.9, 1, 1}},
   omen = {enabled = true},
@@ -147,7 +146,7 @@ if RH.isDruid then
     combo = {enabled = true, height = 9, gap = 2},
     health = {enabled = true, height = 20, text = true, mode = "percent", fontSize = 12,
       combatIndicator = true, combatBottom = {1,0,0,0.7}, combatTop = {1,0,0,0},
-      pvpIndicator = true, combatIcon = true},
+      combatIcon = true},
     swing = {enabled = true, height = 3, hideBlizzardRanged = true},
     gcd = {enabled = true, color = {0.35,0.9,1,1}},
     cast = {}, cooldown = {}, hints = {enabled = true}, shift = {enabled = true, maxCount = 9},
@@ -404,6 +403,9 @@ RH.events = CreateFrame("Frame")
 RH.events:SetScript("OnEvent", function(_, event, ...)
   if event == "PLAYER_LOGIN" then
     VigilDB = type(VigilDB) == "table" and VigilDB or {}
+    VigilDB.globalSettings = type(VigilDB.globalSettings) == "table" and VigilDB.globalSettings or {}
+    RH.globalSettings = VigilDB.globalSettings
+    if type(RH.globalSettings.pvpIndicator) ~= "boolean" then RH.globalSettings.pvpIndicator = true end
     VigilCharacterDB = type(VigilCharacterDB) == "table" and VigilCharacterDB or {}
     RH.characterDB = VigilCharacterDB
     VigilDB.classes = type(VigilDB.classes) == "table" and VigilDB.classes or {}

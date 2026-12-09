@@ -4,6 +4,43 @@ if not RH.supported then return end
 local Health = {}
 RH.HUDHealth = Health
 
+local pvpIcon, pvpAtlas, onPvPVisibilityChanged
+
+function Health.AttachPvPFlag(bar, overlay, onVisibilityChanged)
+  pvpIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 7)
+  pvpIcon:SetPoint("LEFT", bar, "RIGHT", 4, 0)
+  pvpIcon:Hide()
+  onPvPVisibilityChanged = onVisibilityChanged
+  return pvpIcon
+end
+
+local function UpdatePvPFlag()
+  if not pvpIcon then return end
+  local faction = RH.Plain(RH.Safe(UnitFactionGroup, "player"))
+  local atlas = faction == "Alliance" and "UI-HUD-UnitFrame-SmallCircle-Alliance"
+    or faction == "Horde" and "UI-HUD-UnitFrame-SmallCircle-Horde" or nil
+  if atlas and atlas ~= pvpAtlas then
+    pvpIcon:SetAtlas(atlas, true)
+    pvpAtlas = atlas
+  end
+  local flagged = UnitIsPVP and RH.Plain(RH.Safe(UnitIsPVP, "player")) == true
+  local db = RH.db
+  local shown = not not (atlas and db.enabled and db.health.enabled
+    and RH.globalSettings.pvpIndicator and (RH.preview or flagged))
+  if shown == pvpIcon:IsShown() then return end
+  pvpIcon:SetShown(shown)
+  if onPvPVisibilityChanged then onPvPVisibilityChanged() end
+end
+
+RH.AddRefresh(UpdatePvPFlag)
+for _, event in ipairs({"PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_FLAGS_CHANGED",
+  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}) do
+  RH.On(event, UpdatePvPFlag)
+end
+for _, event in ipairs({"UNIT_FLAGS", "UNIT_FACTION"}) do
+  RH.On(event, function(_, unit) if unit == "player" then UpdatePvPFlag() end end)
+end
+
 function Health.Percent(value, maximum)
   if UnitHealthPercent and CurveConstants and CurveConstants.ScaleTo100 then
     local percent = RH.Safe(UnitHealthPercent, "player", true, CurveConstants.ScaleTo100)

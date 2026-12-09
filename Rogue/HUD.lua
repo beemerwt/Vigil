@@ -19,13 +19,6 @@ end
 RH.Color = Color
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
--- Match visible emblem and swords sizes using the reported in-game screenshot.
-local PVP_VISUAL_SCALE = 25 / 48
-local PVP_VISUAL_X_OFFSET = -16.5
-local PVP_VISUAL_Y_OFFSET = -4
--- WoW anchor Y grows upward; this moves the visible icon gap down to the bar gap.
-local ICON_GAP_Y_OFFSET = -16
-local INDICATOR_GAP = 0
 function RH.NewText(parent, size, layer)
   local fs = parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
   fs:SetFont(STANDARD_TEXT_FONT, size or 12, "")
@@ -52,10 +45,8 @@ end
 
 local hud, energy, health, combo, swingMain, swingOff
 local energyText, healthText, healthPercentText
-local combatGradient, indicatorGroup, pvpIcon, combatIcon, pvpAtlas
-local pvpNativeWidth, pvpNativeHeight, combatNativeWidth, combatNativeHeight
-local showPvpIcon, showCombatIcon = false, false
-local PositionIndicatorGroup
+local combatGradient, pvpIcon, combatIcon
+local PositionCombatIcon
 local energyMarks = {}
 local swingStart = {main = 0, off = 0}
 local swingDuration = {main = nil, off = nil}
@@ -147,14 +138,12 @@ local function Build()
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
   healthPercentText:Hide()
-  indicatorGroup = CreateFrame("Frame", nil, hud)
-  indicatorGroup:SetFrameLevel(healthOverlay:GetFrameLevel())
-  indicatorGroup:Hide()
-  pvpIcon = indicatorGroup:CreateTexture(nil, "OVERLAY", nil, 7)
-  pvpIcon:Hide()
-  combatIcon = indicatorGroup:CreateTexture(nil, "OVERLAY", nil, 7)
+  pvpIcon = RH.HUDHealth.AttachPvPFlag(health, healthOverlay, function() PositionCombatIcon() end)
+  local combatOverlay = CreateFrame("Frame", nil, hud)
+  combatOverlay:SetAllPoints(hud)
+  combatOverlay:SetFrameLevel(healthOverlay:GetFrameLevel())
+  combatIcon = combatOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
   combatIcon:SetAtlas("combat_swords-icon", true)
-  combatNativeWidth, combatNativeHeight = combatIcon:GetSize()
   combatIcon:Hide()
   RH.healthBar = health
   RH.healthText = healthText
@@ -393,56 +382,25 @@ local function PositionStack(updateCastbar)
   end
   RH.hudStackTop = highest or 0
   RH.hudStackBottom = lowest or -hud:GetHeight()
-  if PositionIndicatorGroup then PositionIndicatorGroup(showPvpIcon, showCombatIcon) end
+  PositionCombatIcon()
   if updateCastbar and RH.PositionCastbar then RH.PositionCastbar() end
 end
 RH.ReflowHUDStack = function() PositionStack(false) end
 
-local function SizeIndicatorIcons()
-  if not pvpNativeWidth or not pvpNativeHeight then return end
-  local pvpLongest = math.max(pvpNativeWidth, pvpNativeHeight)
-  local combatLongest = math.max(combatNativeWidth, combatNativeHeight)
-  if pvpLongest <= 0 or combatLongest <= 0 then return end
-  local target = math.max(pvpLongest, combatLongest)
-  pvpIcon:SetSize(pvpNativeWidth * target / pvpLongest * PVP_VISUAL_SCALE,
-    pvpNativeHeight * target / pvpLongest * PVP_VISUAL_SCALE)
-  combatIcon:SetSize(combatNativeWidth * target / combatLongest, combatNativeHeight * target / combatLongest)
-end
-
-PositionIndicatorGroup = function(showPvp, showCombat)
-  local icons = {}
-  if showPvp then icons[#icons + 1] = pvpIcon end
-  if showCombat then icons[#icons + 1] = combatIcon end
-  if #icons == 0 then indicatorGroup:Hide() return end
-
-  local height, width = 0, 0
-  for _, icon in ipairs(icons) do
-    height = height + icon:GetHeight()
-    width = math.max(width, icon:GetWidth())
-  end
-  height = height + (#icons - 1) * INDICATOR_GAP
-  indicatorGroup:SetSize(width, height)
-  indicatorGroup:ClearAllPoints()
+PositionCombatIcon = function()
+  if not combatIcon:IsShown() then return end
+  combatIcon:ClearAllPoints()
   local db = RH.db
-  local gapOffset = showPvp and showCombat and ICON_GAP_Y_OFFSET or 0
-  if db.health.enabled ~= db.energy.enabled then
-    indicatorGroup:SetPoint("LEFT", db.health.enabled and health or energy, "RIGHT", 4, gapOffset)
+  if pvpIcon:IsShown() then
+    combatIcon:SetPoint("TOPLEFT", pvpIcon, "BOTTOMLEFT", 0, -2)
+  elseif db.health.enabled ~= db.energy.enabled then
+    combatIcon:SetPoint("LEFT", db.health.enabled and health or energy, "RIGHT", 4, 0)
   else
     local gap = db.stackGap
     local aboveHealth = db.combo.enabled and db.combo.height + gap or 0
     local gapMidpoint = -aboveHealth - db.health.height - gap / 2
-    indicatorGroup:SetPoint("LEFT", hud, "TOPRIGHT", 4, gapMidpoint + gapOffset)
+    combatIcon:SetPoint("LEFT", hud, "TOPRIGHT", 4, gapMidpoint)
   end
-
-  local y = 0
-  for _, icon in ipairs(icons) do
-    icon:ClearAllPoints()
-    icon:SetPoint("TOP", indicatorGroup, "TOP",
-      icon == pvpIcon and PVP_VISUAL_X_OFFSET or 0,
-      -y + (icon == pvpIcon and PVP_VISUAL_Y_OFFSET or 0))
-    y = y + icon:GetHeight() + INDICATOR_GAP
-  end
-  indicatorGroup:Show()
 end
 
 function RH.UpdateHealthIndicators()
@@ -462,21 +420,8 @@ function RH.UpdateHealthIndicators()
   local inCombat = UnitAffectingCombat and RH.Plain(RH.Safe(UnitAffectingCombat, "player")) == true
   combatGradient:SetShown(visible and db.health.combatIndicator and (RH.preview or inCombat))
 
-  local faction = RH.Plain(RH.Safe(UnitFactionGroup, "player"))
-  local atlas = faction == "Alliance" and "UI-HUD-UnitFrame-SmallCircle-Alliance"
-    or faction == "Horde" and "UI-HUD-UnitFrame-SmallCircle-Horde" or nil
-  if atlas and atlas ~= pvpAtlas then
-    pvpIcon:SetAtlas(atlas, true)
-    pvpNativeWidth, pvpNativeHeight = pvpIcon:GetSize()
-    pvpAtlas = atlas
-    SizeIndicatorIcons()
-  end
-  local flagged = UnitIsPVP and RH.Plain(RH.Safe(UnitIsPVP, "player")) == true
-  showPvpIcon = db.enabled and db.health.pvpIndicator and atlas ~= nil and (RH.preview or flagged)
-  showCombatIcon = db.enabled and db.health.combatIcon and (RH.preview or inCombat)
-  pvpIcon:SetShown(showPvpIcon)
-  combatIcon:SetShown(showCombatIcon)
-  PositionIndicatorGroup(showPvpIcon, showCombatIcon)
+  combatIcon:SetShown(db.enabled and db.health.combatIcon and (RH.preview or inCombat))
+  PositionCombatIcon()
 end
 
 local function Layout()

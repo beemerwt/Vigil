@@ -41,7 +41,16 @@ function methods:SetAllPoints(target) self.allPoints = target end
 function methods:SetPoint(...) self.point = {...} end
 function methods:ClearAllPoints() self.point, self.allPoints = nil, nil end
 function methods:SetTexture(texture) self.texture = texture end
-function methods:SetAtlas() self:SetSize(16, 16) end
+function methods:SetAtlas(atlas)
+  self.atlas = atlas
+  if atlas == "combat_swords-icon" then
+    self:SetSize(48, 48)
+  elseif atlas == "UI-HUD-UnitFrame-SmallCircle-Horde" then
+    self:SetSize(19, 21)
+  else
+    self:SetSize(16, 16)
+  end
+end
 function methods:SetText(value) self.text = value end
 function methods:GetText() return self.text end
 function methods:GetStringWidth() return #(self.text or "") * 6 end
@@ -535,6 +544,94 @@ local function FindLabel(frame, text)
     if owner then return owner end
   end
 end
+
+local function FindAtlas(frame, atlas)
+  for _, region in ipairs(frame.regions) do
+    if region.atlas == atlas then return region end
+  end
+  for _, child in ipairs(frame.children) do
+    local icon = FindAtlas(child, atlas)
+    if icon then return icon end
+  end
+end
+
+local function TestPvPFlag(class)
+  now, gcdInfo, inCombat = 10, nil, false
+  local faction, flagged = "Alliance", true
+  UnitFactionGroup = function() return faction end
+  UnitIsPVP = function() return flagged end
+  UnitAffectingCombat = function() return inCombat end
+  local addon = LoadHUD(class, false, true)
+  VigilDB = {classes = {[class] = {profiles = {Default = {health = {pvpIndicator = false}}}}}}
+  Dispatch(addon, "PLAYER_LOGIN")
+  local flag = assert(FindAtlas(addon.hud, "UI-HUD-UnitFrame-SmallCircle-Alliance"))
+  assert(flag:IsShown() and flag:GetWidth() == 16 and flag:GetHeight() == 16,
+    class .. " should default to a visible flag at native size, ignoring the old class value")
+  assert(flag.point[1] == "LEFT" and flag.point[2] == addon.healthBar
+    and flag.point[3] == "RIGHT" and flag.point[4] == 4 and flag.point[5] == 0)
+
+  flagged = false
+  Dispatch(addon, "PLAYER_FLAGS_CHANGED")
+  assert(not flag:IsShown())
+  addon.preview = true
+  Refresh(addon)
+  assert(flag:IsShown())
+  local swords = FindAtlas(addon.hud, "combat_swords-icon")
+  if class == "DRUID" or class == "ROGUE" then
+    assert(swords:IsShown() and swords.point[1] == "TOPLEFT" and swords.point[2] == flag
+      and swords.point[3] == "BOTTOMLEFT" and swords.point[5] < 0,
+      "combat swords should clear the flag in preview")
+    addon.db.health.combatIcon = false
+    Refresh(addon)
+    assert(flag:IsShown() and not swords:IsShown(), "the swords toggle should affect only the swords")
+    addon.db.health.combatIcon = true
+    addon.preview, inCombat, flagged = false, true, true
+    Dispatch(addon, "PLAYER_REGEN_DISABLED")
+    assert(flag:IsShown() and swords:IsShown() and swords.point[2] == flag)
+    flagged = false
+    Dispatch(addon, "PLAYER_FLAGS_CHANGED")
+    assert(not flag:IsShown() and swords:IsShown() and swords.point[2] ~= flag)
+    addon.preview, inCombat = true, false
+  end
+  addon.db.health.enabled = false
+  Refresh(addon)
+  assert(not flag:IsShown(), "the flag should require the health bar")
+  addon.db.health.enabled = true
+  Refresh(addon)
+  faction = "Horde"
+  Dispatch(addon, "UNIT_FACTION", "player")
+  assert(flag.atlas == "UI-HUD-UnitFrame-SmallCircle-Horde" and flag:GetWidth() == 19 and flag:GetHeight() == 21)
+
+  addon.ShowOptions("general")
+  local toggle = assert(FindLabel(VigilOptions, "PvP flag icon"))
+  assert(toggle:GetChecked())
+  toggle:SetChecked(false)
+  toggle.scripts.OnClick(toggle)
+  assert(not flag:IsShown() and VigilDB.globalSettings.pvpIndicator == false)
+  if swords then assert(swords:IsShown() and swords.point[2] ~= flag) end
+  addon.HUDProfiles.Switch("Alternate")
+  addon.HUDProfiles.Reset()
+  assert(not flag:IsShown() and addon.db.health.pvpIndicator == nil)
+  local oldCode = "VIG1:" .. class .. ":6865616C74682E707670496E64696361746F72:b:74727565"
+  local originalDate = date
+  date = function() return "20261208-120000" end
+  assert(addon.ImportProfile(oldCode))
+  date = originalDate
+  assert(not flag:IsShown() and addon.db.health.pvpIndicator == nil)
+  assert(not addon.ExportProfile():find("6865616C74682E707670496E64696361746F72", 1, true))
+  local shared = VigilDB.globalSettings
+  local otherClass = class == "MAGE" and "WARRIOR" or "MAGE"
+  addon = LoadHUD(otherClass)
+  VigilDB = {globalSettings = shared}
+  flagged = true
+  Dispatch(addon, "PLAYER_LOGIN")
+  flag = assert(FindAtlas(addon.hud, "UI-HUD-UnitFrame-SmallCircle-Horde"))
+  assert(not flag:IsShown(), "the account-wide opt-out should survive login on another class")
+  UnitFactionGroup, UnitIsPVP, UnitAffectingCombat = nil, nil, nil
+end
+
+for _, class in ipairs(classes) do TestPvPFlag(class[1]) end
+print("PASS: account-wide PvP flag settings and Mage placement across all four HUDs")
 
 local function TestPredictionSettings(class)
   now, gcdInfo, inCombat = 10, nil, false
