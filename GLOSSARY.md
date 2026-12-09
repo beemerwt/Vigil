@@ -8,6 +8,10 @@ Vigil displays cooldowns and auras in the World of Warcraft HUD.
 
 A named set of HUD settings for one class. Changes to HUD settings are saved to the active profile for that class.
 
+**Global settings profile**
+
+The set of Vigil settings shared by all characters on the account.
+
 **Prediction overlay**
 
 A shaded segment on the player’s health or mana bar. On health it shows expected incoming healing after heal absorbs. On mana it shows the expected cost of the current cast or the remaining cost of a channel.
