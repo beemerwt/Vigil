@@ -36,7 +36,7 @@ function Icons.Bind(row, index, which, id, entry, relayout, prepare)
   end
 
   local aura = entry.mode == "aura"
-  local native = aura and RH.CDM.NativeAvailable()
+  local native = aura and RH.CDM.WhenAbsent(entry) ~= "show" and RH.CDM.NativeAvailable()
   local tracking = native and "nativeAura" or aura and "luaAura" or "cooldown"
   SetBinding(frame, id, tracking, row.iconPolicy)
   RH.CDM.UntrackAura(frame)

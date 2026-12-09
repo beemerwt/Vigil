@@ -20,8 +20,9 @@ local unitChoices = {{"target", "Target"}, {"player", "Player"}, {"focus", "Focu
 local kindChoices = {{"debuff", "Debuff"}, {"buff", "Buff"}}
 local casterChoices = {{"mine", "Mine"}, {"any", "Any"}}
 local absentChoices = {
-  {true, "Hide", "Show this aura only while active. In Essential, it takes no slot when absent and the visible icons stay centered."},
-  {false, "Keep dim slot", "Keep a dim icon in its editor position. Draw the active aura and timer over it when present."},
+  {"hide", "Hide", "Show this aura only while active. In Essential, it takes no slot when absent and the visible icons stay centered."},
+  {"dim", "Keep dim slot", "Keep a dim icon in its editor position. Draw the active aura and timer over it when present."},
+  {"show", "Show", "Show the icon while the aura is absent. An enabled Timer Alert also shows it in the final seconds."},
 }
 local rowChoices = {{"essential", "Essential"}, {"utility", "Utility"}}
 local alertEffects = {{"border", "Border"}, {"actionGlow", "Action Glow"}}
@@ -533,9 +534,10 @@ UpdateDetails = function()
   details.mode:SetValueText(Widgets.ChoiceText(trackChoices, entry.mode or "cooldown"))
   local aura = entry.mode == "aura"
   local essentialAura = aura and entry.row == "essential"
+  local whenAbsent = CDM.WhenAbsent(entry)
   local alert = essentialAura and entry.timerAlert == true
   for _, control in ipairs(details.auraControls) do control:SetShown(aura) end
-  details.actionGlow:SetShown(essentialAura and not alert)
+  details.actionGlow:SetShown(essentialAura and not alert and whenAbsent ~= "show")
   details.actionGlow:SetValue(entry.actionGlow == true)
   details.timerAlert:SetShown(essentialAura)
   details.timerAlert:SetValue(alert)
@@ -551,7 +553,7 @@ UpdateDetails = function()
     details.unit:SetValueText(Widgets.ChoiceText(unitChoices, entry.unit or "target"))
     details.kind:SetValueText(Widgets.ChoiceText(kindChoices, entry.auraKind or "debuff"))
     details.caster:SetValueText(Widgets.ChoiceText(casterChoices, entry.caster or "mine"))
-    details.absent:SetValueText(Widgets.ChoiceText(absentChoices, entry.hideAbsent ~= false))
+    details.absent:SetValueText(Widgets.ChoiceText(absentChoices, whenAbsent))
   end
   details.remove:SetShown(not entry.native)
   details:Show()
@@ -966,7 +968,7 @@ local function Build()
   details.unit = TrackingChoice("unit", "Unit", -147, unitChoices, details.auraControls)
   details.kind = TrackingChoice("auraKind", "Aura type", -185, kindChoices, details.auraControls)
   details.caster = TrackingChoice("caster", "Caster", -223, casterChoices, details.auraControls)
-  details.absent = TrackingChoice("hideAbsent", "When absent", -261, absentChoices, details.auraControls)
+  details.absent = TrackingChoice("whenAbsent", "When absent", -261, absentChoices, details.auraControls)
   details.actionGlow = Widgets.NewCheckbox(details, "Action Glow", function(checked)
     if not UpdateEntry({actionGlow = checked}) then UpdateDetails() end
   end)

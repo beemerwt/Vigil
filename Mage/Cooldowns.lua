@@ -144,7 +144,7 @@ local function Refresh()
     local allEntries = RH.db.enabled and cfg[which] and available or {}
     local entries, conditional = {}, {}
     for _, entry in ipairs(allEntries) do
-      if entry.mode == "aura" and entry.hideAbsent ~= false and RH.CDM.NativeAvailable() then
+      if RH.CDM.UsesNativeAuraGroup(entry, which) then
         conditional[#conditional + 1] = entry
       else
         entries[#entries + 1] = entry
