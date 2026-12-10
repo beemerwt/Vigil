@@ -22,6 +22,9 @@ local function Frame(kind, template)
     RegisterEvent = function() end, GetEffectiveScale = function() return 1 end,
     SetBlendMode = function() end, SetTexCoord = function() end,
     SetFont = function() end, SetTextColor = function() end,
+    SetText = function(self, text) self.text = text self.width = #text * 48 end,
+    GetStringWidth = function(self) return #(self.text or "") * 48 end,
+    SetScale = function(self, scale) self.scale = scale end,
     SetJustifyH = function() end, SetWordWrap = function() end,
     SetClipsChildren = function(self, value) self.clipsChildren = value end,
     GetFrameLevel = function() return 1 end, SetFrameLevel = function() end,
@@ -31,7 +34,9 @@ local function Frame(kind, template)
     SetAuraProcessingPolicy = function() end,
     SetSize = function(self, width, height) self.width, self.height = width, height end,
     SetWidth = function(self, width) self.width = width end,
-    SetAllPoints = function() end,
+    SetAllPoints = function(self, relative)
+      self.allPoints = relative
+    end,
     ClearAllPoints = function(self) self.anchor, self.points = nil, nil end,
     SetPoint = function(self, point, relative, relativePoint, x, y)
       if failAlertAnchor and self.kind == "Frame" and relative and relative.kind == "AuraContainer"
@@ -129,7 +134,7 @@ local function Frame(kind, template)
       if not deferAuraGroups then options.initializeFrame(button) end
     end,
     AddAuraSlot = function(self, key, filter, options)
-      local button = Frame("AuraButton")
+      local button = Frame("AuraButton", options.templateNames and table.concat(options.templateNames, ", "))
       button.parent = self
       self.slots[key] = {filter = filter, options = options, button = button}
       options.initializeFrame(button)
@@ -276,7 +281,10 @@ local function SetNativeRemaining(button, remaining)
   local component = binding.options.textFormat.components[1]
   assert(component.property == Enum.DurationTextBindingProperty.RemainingDuration)
   local text = ""
-  if remaining == 0 then
+  if remaining == nil then
+    local settings = binding.options.binding
+    text = settings and settings.zeroDurationText or ""
+  elseif remaining == 0 then
     local settings = binding.options.binding
     text = settings and settings.expiredText or "0"
   elseif remaining then
@@ -286,7 +294,8 @@ local function SetNativeRemaining(button, remaining)
     end
   end
   -- The engine updates layout from the bound text, outside addon Lua.
-  binding.text.width = #text * 48
+  binding.text.width = #text * 48 * (binding.text.scale or 1)
+  if button.durationCooldown then button.durationCooldown.cooldownDuration = remaining ~= 0 and remaining or nil end
 end
 
 local function NativeAlertVisible(button, effect)
@@ -322,7 +331,7 @@ local function EnableNativeAlertAPI()
   end}
   C_DurationUtil = {CreateDurationTextBinding = function()
     return {SetExpiredText = function(self, text) self.expiredText = text end,
-      SetZeroDurationText = function() end, SetUpdateInterval = function() end}
+      SetZeroDurationText = function(self, text) self.zeroDurationText = text end, SetUpdateInterval = function() end}
   end}
   CreateColor = function(...) return {...} end
 end
@@ -554,13 +563,14 @@ assert(flowRow.essentialFlow.members[4].visibleAura.groups.Vigil.options.candida
   "Arcane Intellect's higher ranks must match the player aura")
 assert(flowRow.essentialFlow.members[4].shadowAura.unit == "player")
 assert(flowRow.essentialFlow.members[4].shadowAura.groups.Vigil.button.alpha == 0)
-assert(flowRow.essentialFlow.members[1].carrier.width == 38)
-local function X(frame, point)
-  if frame == flowRow.holder then return point == "TOPLEFT" and -120
-    or point == "TOPRIGHT" and 120 or 0 end
+local function X(frame, point, holder)
+  holder = holder or flowRow.holder
+  if frame == holder then return point == "TOPLEFT" and -holder.width / 2
+    or point == "TOPRIGHT" and holder.width / 2 or 0 end
+  if frame.allPoints then return X(frame.allPoints, point, holder) end
   assert(frame.anchor, "frame has no anchor")
   local anchor = frame.anchor
-  local target = X(anchor[2], anchor[3]) + anchor[4]
+  local target = X(anchor[2], anchor[3], holder) + anchor[4]
   local width = frame.width or 1
   local left = anchor[1] == "TOPRIGHT" and target - width
     or anchor[1] == "TOP" and target - width / 2 or target
@@ -590,8 +600,7 @@ for mask = 0, 7 do
 end
 blastFrame.hiddenByAura = true
 RH.CDM.RefreshEssentialFlow(flowRow)
-assert(flowRow.essentialFlow.members[1].carrier.width == 0,
-  "a known hidden fixed icon must close its place in the flow")
+assert(blastFrame.hidden, "a known hidden fixed icon must leave the row")
 for mask = 1, 7 do
   local positions = {}
   for index = 2, 4 do
@@ -719,6 +728,273 @@ assert(not previewIcon.hidden and previewIcon.cooldown.cooldownDuration == nil,
 C_Spell = nil
 
 print("PASS: native auras, mixed Mage Essentials layout, and anchor failure recovery")
+
+do
+  local previousEntries = RH.CDM.Entries
+  RH.CDM.Entries = function(which)
+    local entries, status = previousEntries(which)
+    if which == "essential" then
+      entries[2].whenAbsent, entries[2].timerAlert = "show", true
+      entries[2].row = "essential"
+    else
+      table.insert(entries, 1, {row = "utility", spellID = 122, mode = "aura", whenAbsent = "show"})
+    end
+    return entries, status
+  end
+  local previousClock = GetTime
+  GetTime = function() return now end
+  local function TargetChanged()
+    for _, handler in ipairs(events.PLAYER_TARGET_CHANGED) do handler() end
+  end
+  targetAuras = {}
+  refreshMageCooldowns()
+  local show = mageRow.essentialFlow.members[2]
+  local native = mageRow.essentialFlow.members[3]
+  local utility = RH.cooldownRows.utility
+  local icon = assert(show.frame, "Show must use an addon-managed icon on native clients")
+  assert(not icon.nativeAuraSlot and native.visibleAura.enabled, "only Show should bypass native aura buttons")
+  assert(not icon.hidden and utility.width == 58 and icon.timerAlertBorder.shown,
+    "confirmed absence should include Show in both rows")
+
+  local previousCombat = InCombatLockdown
+  InCombatLockdown = function() return true end
+  targetAuras = {{spellId = 10230, expirationTime = Secret(now + 10), duration = Secret(10)}}
+  TargetChanged()
+  assert(icon.hidden and utility.width == 28 and not icon.timerAlertBorder.shown,
+    "known presence with unreadable timing should close the slot in each row")
+  targetAuras = {{spellId = Secret(10230)}}
+  TargetChanged()
+  assert(not icon.hidden and utility.width == 58
+    and icon.alpha == 1 and not icon.timerAlertBorder.shown,
+    "unknown presence should display a plain icon")
+  local previousLookup = C_UnitAuras.GetUnitAuras
+  C_UnitAuras.GetUnitAuras = function() error("client restricted access") end
+  TargetChanged()
+  assert(not icon.hidden and not icon.timerAlertBorder.shown, "failed lookup should also display a plain icon")
+  C_UnitAuras.GetUnitAuras = previousLookup
+
+  local duration = {
+    GetRemainingDuration = function() return math.max(0, 220 - now) end,
+    GetTotalDuration = function() return 10 end,
+  }
+  local previousDuration = C_UnitAuras.GetAuraDuration
+  local previousBinding = icon.cooldown.SetCooldownFromDurationObject
+  local previousNow = now
+  C_UnitAuras.GetAuraDuration = function() return duration end
+  icon.cooldown.SetCooldownFromDurationObject = function(self, object) self.cooldownDuration = object end
+  now = 218
+  targetAuras = {{spellId = 10230, auraInstanceID = 101, expirationTime = private, duration = private}}
+  TargetChanged()
+  assert(not icon.hidden and icon.timerAlertBorder.shown and icon.cooldown.cooldownDuration == duration,
+    "a readable duration object should drive the threshold and countdown")
+  now = 220
+  TargetChanged()
+  assert(not icon.hidden and icon.timerAlertBorder.shown and not icon.cooldown.cooldownDuration,
+    "a timed duration object reaching zero should leave the absent alert")
+
+  InCombatLockdown, now = previousCombat, previousNow
+  C_UnitAuras.GetAuraDuration, icon.cooldown.SetCooldownFromDurationObject = previousDuration, previousBinding
+  RH.CDM.Entries, GetTime, targetAuras = previousEntries, previousClock, {}
+  refreshMageCooldowns()
+  assert(not icon.timerAlertBorder.shown, "rebinding the row must clear the previous alert")
+end
+
+print("PASS: Show drives native-client Essential and Utility layout and handles restricted aura data")
+
+do
+  local previousRows, previousEntries = RH.cooldownRows, RH.CDM.Entries
+  local previousLookup, previousExists = C_UnitAuras.GetUnitAuras, UnitExists
+  local previousClock, previousNow = GetTime, now
+  RH.isMage, RH.isPaladin = false, true
+  assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
+  events.PLAYER_LOGIN[#events.PLAYER_LOGIN]()
+  local refreshPaladin = events.SPELLS_CHANGED[#events.SPELLS_CHANGED]
+  local holder = RH.cooldownRows.essential
+  local function ShowTracker(id, seconds)
+    return {spellID = id, row = "essential", mode = "aura", auraID = id, unit = "focus",
+      auraKind = "buff", caster = "mine", whenAbsent = "show", timerAlert = true,
+      timerAlertSeconds = seconds, timerAlertEffect = "actionGlow"}
+  end
+  local blessing, seal = ShowTracker(19834, 5), ShowTracker(20287, 4)
+  local judgement = {spellID = 20271, row = "essential", mode = "cooldown"}
+  local native = {spellID = 20154, row = "essential", mode = "aura", auraKind = "buff", unit = "player"}
+  local entries = {judgement, blessing, native, seal}
+  RH.CDM.Entries = function(which) return which == "essential" and entries or {}, "ready" end
+  UnitExists = function(unit) return unit == "focus" end
+  local auras = {}
+  C_UnitAuras.GetUnitAuras = function(unit, filter)
+    return unit == "focus" and filter == "HELPFUL|PLAYER" and auras or {}
+  end
+  GetTime = function() return now end
+  now = 100
+  refreshPaladin()
+
+  -- A frame with one anchor point needs a positive explicit size to resolve its rectangle.
+  local function HasRect(frame)
+    if frame == holder then return true end
+    return frame.width and frame.width > 0 and frame.anchor and HasRect(frame.anchor[2])
+  end
+  local function CheckRow(label, ...)
+    local expected, visible = {...}, {}
+    assert(not holder.hidden, label .. ": the row should stay shown")
+    for _, frame in ipairs(created) do
+      local group = frame.parent == holder and frame.enabled and frame.groups.Vigil
+      if group then frame.width = group.options.layout.elementWidth end
+    end
+    for _, frame in ipairs(created) do
+      if frame.parent == holder and not frame.hidden then
+        local group = frame.enabled and frame.groups.Vigil
+        local spell = frame.spell or (group and group.button.alpha ~= 0 and native.spellID)
+        if spell then
+          assert(HasRect(frame), label .. ": spell " .. spell .. " lost its anchor")
+          visible[#visible + 1] = {spell = spell, x = X(frame, "TOPLEFT", holder)}
+        end
+      end
+    end
+    table.sort(visible, function(left, right) return left.x < right.x end)
+    assert(#visible == #expected, label .. ": wrong number of visible icons")
+    for index, icon in ipairs(visible) do
+      assert(icon.spell == expected[index], label .. ": wrong icon order")
+      assert(icon.x == -18 + (index - (#expected + 1) / 2) * 39, label .. ": row has a gap or is off-center")
+    end
+  end
+  local function UpdatePlayerAuras()
+    for _, handler in ipairs(events.UNIT_AURA) do handler("UNIT_AURA", "focus") end
+  end
+  CheckRow("Both reminders visible", 20271, 19834, 20154, 20287)
+  auras = {{spellId = 20287, expirationTime = 120, duration = 20}}
+  UpdatePlayerAuras()
+  CheckRow("Seal applied", 20271, 19834, 20154)
+  AdvanceTime(116)
+  CheckRow("Seal in alert window", 20271, 19834, 20154, 20287)
+  AdvanceTime(120)
+  CheckRow("Seal expired", 20271, 19834, 20154, 20287)
+  auras = {{spellId = 19834, expirationTime = 240, duration = 120}}
+  UpdatePlayerAuras()
+  CheckRow("Blessing applied", 20271, 20154, 20287)
+  auras = {}
+  UpdatePlayerAuras()
+  CheckRow("Blessing removed", 20271, 19834, 20154, 20287)
+  entries = {judgement, seal}
+  refreshPaladin()
+  auras = {{spellId = 20287, expirationTime = 140, duration = 20}}
+  UpdatePlayerAuras()
+  CheckRow("Single reminder applied", 20271)
+
+  entries = {}
+  refreshPaladin()
+  RH.isMage, RH.isPaladin = true, false
+  RH.cooldownRows, RH.CDM.Entries = previousRows, previousEntries
+  C_UnitAuras.GetUnitAuras, UnitExists = previousLookup, previousExists
+  GetTime, now = previousClock, previousNow
+end
+print("PASS: Paladin Essentials keeps its icons anchored through Show aura transitions")
+
+local function TestPrivateSeal()
+  EnableNativeAlertAPI()
+  local previousRows, previousEntries = RH.cooldownRows, RH.CDM.Entries
+  local previousLookup, previousExists = C_UnitAuras.GetUnitAuras, UnitExists
+  local previousCombat = InCombatLockdown
+  RH.isMage, RH.isPaladin = false, true
+  assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
+  events.PLAYER_LOGIN[#events.PLAYER_LOGIN]()
+  local refresh = events.SPELLS_CHANGED[#events.SPELLS_CHANGED]
+  local holder = RH.cooldownRows.essential
+  local spellID = 20287
+  local entries = {
+    {spellID = 20271, row = "essential", mode = "cooldown"},
+    {spellID = spellID, auraID = spellID, row = "essential", mode = "aura", unit = "player",
+      auraKind = "buff", caster = "mine", whenAbsent = "show", timerAlert = true,
+      timerAlertSeconds = 2, timerAlertEffect = "actionGlow"},
+  }
+  RH.CDM.Entries = function(which) return which == "essential" and entries or {}, "ready" end
+  UnitExists = function(unit) return unit == "player" end
+  local combat = false
+  C_UnitAuras.GetUnitAuras = function()
+    if combat then error("client restricted aura access") end
+    return {}
+  end
+  local first = #created + 1
+  refresh()
+  InCombatLockdown = function() return combat end
+
+  local function ApplyClientAura(remaining)
+    local countdown
+    for index = first, #created do
+      local container = created[index]
+      for _, group in pairs(container.groups) do
+        if container.unit == "player" and group.filter == "HELPFUL|PLAYER"
+          and group.options.candidateFilters.includeSpellIDs[spellID] then
+          container.width = remaining and group.options.layout.elementWidth or 1
+          SetNativeRemaining(group.button, remaining)
+        end
+      end
+      for _, slot in pairs(container.slots) do
+        if container.unit == "player" and slot.filter == "HELPFUL|PLAYER"
+          and slot.options.candidateFilters.includeSpellIDs[spellID] then
+          SetNativeRemaining(slot.button, remaining)
+          countdown = slot.button.durationCooldown or countdown
+        end
+      end
+    end
+    for _, handler in ipairs(events.UNIT_AURA) do handler("UNIT_AURA", "player") end
+    return countdown
+  end
+  local function CheckRow(label, shouldShow)
+    local judgement, seal
+    for index = first, #created do
+      local frame = created[index]
+      if frame.spell == 20271 then judgement = frame end
+      if frame.texture and frame.texture.icon == spellID then seal = frame end
+    end
+    assert(judgement and not judgement.hidden, label .. ": Judgement should stay visible")
+    assert(seal, label .. ": expected Seal artwork")
+    local visible = not seal.hidden
+    local parent = seal.parent
+    if parent and parent.clipsChildren then
+      local left, right = parent.points.TOPLEFT, parent.points.BOTTOMRIGHT
+      visible = visible and X(right[2], right[3], holder) + right[4]
+        > X(left[2], left[3], holder) + left[4]
+    end
+    assert(visible == shouldShow, label .. ": wrong Seal visibility")
+    local judgementLeft = X(judgement, "TOPLEFT", holder)
+    assert(math.abs(judgementLeft - (shouldShow and -37.5 or -18)) < 0.01, label .. ": wrong row centering")
+    if shouldShow then assert(HasActionGlow(seal), label .. ": the reminder should glow") end
+  end
+  combat = true
+  ApplyClientAura(nil)
+  CheckRow("Private Seal absent on combat entry", true)
+  ApplyClientAura(25)
+  CheckRow("Private Seal applied", false)
+  combat = false
+  CheckRow("Active Seal after combat", false)
+  combat = true
+  ApplyClientAura(25)
+  CheckRow("Active Seal on combat entry", false)
+  ApplyClientAura(2.5)
+  CheckRow("Private Seal above threshold", false)
+  local countdown = ApplyClientAura(2)
+  CheckRow("Private Seal at threshold", true)
+  assert(countdown and countdown.cooldownDuration == 2, "the threshold should use the native countdown")
+  ApplyClientAura(29)
+  CheckRow("Private Seal refreshed", false)
+  ApplyClientAura(2)
+  CheckRow("Private Seal nearing expiry again", true)
+  ApplyClientAura(0)
+  CheckRow("Private Seal timer expired before aura removal", true)
+  assert(not countdown.cooldownDuration, "expiration should clear the countdown")
+  ApplyClientAura(nil)
+  CheckRow("Private Seal removed", true)
+  entries = {}
+  InCombatLockdown = previousCombat
+  refresh()
+  RH.isMage, RH.isPaladin = true, false
+  RH.cooldownRows, RH.CDM.Entries = previousRows, previousEntries
+  C_UnitAuras.GetUnitAuras, UnitExists = previousLookup, previousExists
+  Enum, C_StringUtil, C_CurveUtil, C_DurationUtil, CreateColor = nil, nil, nil, nil, nil
+end
+TestPrivateSeal()
+print("PASS: private Seal presence and Timer Alert control the centered Essentials row")
 
 -- Replay game events and measure the visible Druid row against the HUD center.
 events = {PLAYER_TARGET_CHANGED = events.PLAYER_TARGET_CHANGED}

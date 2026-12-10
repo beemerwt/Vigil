@@ -5,6 +5,12 @@ local CDM = {}
 RH.CDM = CDM
 local draft, draftPresetID
 CDM.BASELINE = "baseline"
+local absentModes = {hide = true, dim = true, show = true}
+
+function CDM.WhenAbsent(entry)
+  if absentModes[entry.whenAbsent] then return entry.whenAbsent end
+  return entry.hideAbsent == false and "dim" or "hide"
+end
 
 local function ValidAlertSeconds(seconds)
   return type(seconds) == "number" and seconds > 0 and seconds < math.huge
@@ -491,6 +497,9 @@ function CDM.Update(entry, fields)
   if not cfg or not entry then return false end
   if fields.timerAlertSeconds ~= nil and not ValidAlertSeconds(fields.timerAlertSeconds) then
     return false, "Enter a positive number of seconds."
+  end
+  if fields.whenAbsent ~= nil and not absentModes[fields.whenAbsent] then
+    return false, "Choose when to show the aura icon."
   end
   local target
   if entry.uid then

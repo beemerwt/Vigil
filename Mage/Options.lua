@@ -1,5 +1,5 @@
 local _, RH = ...
-if not RH.isMage then return end
+if not (RH.isMage or RH.isPaladin) then return end
 
 local UI = RH.OptionsUI
 local Header, Note, Row, Button = UI.Header, UI.Note, UI.Row, UI.Button
@@ -22,7 +22,7 @@ end
 
 local pages = {}
 pages.welcome = function()
-  Header("MAGEHUD")
+  Header(RH.isPaladin and "PALADIN" or "MAGEHUD")
   Note("Mana, optional health, cooldown rows, and a separate castbar in one movable HUD.")
   Note("The game's cooldown categories provide the default spell list. Use Vigil's Cooldown Manager to add copies and choose what each entry tracks.")
   Action("Move the HUD", RH.db.locked and "Unlock" or "Lock", function() RH.db.locked = not RH.db.locked RH.Refresh() RH.ShowOptions("welcome") end)
@@ -122,10 +122,20 @@ pages.bars = function()
   Header("GLOBAL COOLDOWN")
   Toggle("GCD border trail", "gcd.enabled")
   ColorSetting("GCD border color", "gcd.color")
-  Header("CLEARCASTING")
-  Toggle("Clearcasting alert", "omen.enabled")
-  Header("MISSILE BARRAGE")
-  Toggle("Missile Barrage alert", "missileBarrage.enabled")
+  if RH.isMage then
+    Header("CLEARCASTING")
+    Toggle("Clearcasting alert", "omen.enabled")
+    Header("MISSILE BARRAGE")
+    Toggle("Missile Barrage alert", "missileBarrage.enabled")
+  else
+    Header("PALADIN AURA")
+    Toggle("Active Aura Icon", "paladinAura.enabled")
+    Header("PALADIN SEAL")
+    Toggle("Active Seal Fill", "paladinSeal.enabled")
+    for _, seal in ipairs(RH.PaladinSeals) do
+      ColorSetting(seal.label, "paladinSeal.colors." .. seal.key)
+    end
+  end
 end
 
 pages.cast = function()
@@ -195,7 +205,11 @@ end
 
 pages.profiles = function()
   Header("PROFILES")
-  Note("Profiles are independent of ForeverCatLitter. Changes save to the active profile immediately.")
+  if RH.isMage then
+    Note("Profiles are independent of ForeverCatLitter. Changes save to the active profile immediately.")
+  else
+    Note("Changes save to the active Paladin profile immediately.")
+  end
   local names = {}
   for name in pairs(RH.store.profiles) do names[#names + 1] = name end
   table.sort(names)

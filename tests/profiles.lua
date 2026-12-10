@@ -1,5 +1,5 @@
 -- Run from the Vigil directory with: luajit tests/profiles.lua
-local classes = {MAGE = "Mage", ROGUE = "Rogue", DRUID = "Druid", WARRIOR = "Warrior"}
+local classes = {MAGE = "Mage", ROGUE = "Rogue", DRUID = "Druid", WARRIOR = "Warrior", PALADIN = "Paladin"}
 
 local function Start(class, saved)
   UnitClass = function() return classes[class], class end
@@ -34,9 +34,9 @@ local function Start(class, saved)
   }
   addon.ShowOptions = function(page) pages[page]() end
 
-  local options = classes[class] .. "/Options.lua"
+  local options = (class == "PALADIN" and "Mage" or classes[class]) .. "/Options.lua"
   for path in io.lines("Vigil.toc") do
-    if path == "Core.lua" or path == "HUDProfiles.lua" or path == options then
+    if path == "Core.lua" or path == "HUDProfiles.lua" or path == "Paladin/Seal.lua" or path == options then
       assert(loadfile(path))("Vigil", addon)
     end
   end
@@ -195,6 +195,31 @@ assert(warriorCode.value:find("VIG1:WARRIOR:", 1, true) == 1)
 warriorCode.submit(warriorCode.value)
 assert(warrior.visibleProfile.rage.height == 31 and warrior.visibleProfile.swing.height == 5,
   "Warrior profile round-trip must retain rage and swing settings")
+local oldPaladin = Start("PALADIN", {PALADIN = {profiles = {
+  Default = {paladinSeal = {enabled = false, color = {0.2, 0.4, 0.8, 1}}},
+}}})
+assert(not oldPaladin.visibleProfile.paladinSeal.enabled and oldPaladin.visibleProfile.paladinSeal.color == nil
+  and oldPaladin.visibleProfile.paladinSeal.colors.righteousness[2] == 211 / 255,
+  "old Paladin profiles must keep the toggle and receive the new per-seal defaults")
+
+local paladin = Start("PALADIN")
+paladin.controls["Active profile"].submit("Holy")
+paladin.visibleProfile.paladinAura.enabled = false
+paladin.visibleProfile.paladinSeal.enabled = false
+paladin.visibleProfile.paladinSeal.colors.command = {0.2, 0.4, 0.8, 1}
+paladin.visibleProfile.mana.height = 27
+paladin.controls["Active profile"].submit("Default")
+assert(paladin.visibleProfile.paladinAura.enabled, "the aura toggle should be scoped to the active profile")
+assert(paladin.visibleProfile.paladinSeal.enabled and paladin.visibleProfile.paladinSeal.colors.command[1] == 192 / 255,
+  "the seal fill toggle and color should be scoped to the active profile")
+paladin.controls["Active profile"].submit("Holy")
+local paladinCode = paladin.controls["Export / import code"]
+assert(paladinCode.value:find("VIG1:PALADIN:", 1, true) == 1)
+paladinCode.submit(paladinCode.value)
+assert(not paladin.visibleProfile.paladinAura.enabled and paladin.visibleProfile.mana.height == 27,
+  "Paladin profile round-trip must retain mana and aura settings")
+assert(not paladin.visibleProfile.paladinSeal.enabled and paladin.visibleProfile.paladinSeal.colors.command[3] == 0.8,
+  "Paladin profile round-trip must retain the seal fill toggle and color")
 print("PASS: deleting an active HUD profile falls back to Default across all classes")
 print("PASS: HUD profile operations, Vigil exports and legacy imports")
 print("PASS: invalid HUD profile imports leave saved profiles and active state intact")

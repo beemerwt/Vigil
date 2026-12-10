@@ -6,11 +6,13 @@ RH.isRogue = RH.class == "ROGUE"
 RH.isMage = RH.class == "MAGE"
 RH.isDruid = RH.class == "DRUID"
 RH.isWarrior = RH.class == "WARRIOR"
-RH.supported = RH.isRogue or RH.isMage or RH.isDruid or RH.isWarrior
+RH.isPaladin = RH.class == "PALADIN"
+RH.supported = RH.isRogue or RH.isMage or RH.isDruid or RH.isWarrior or RH.isPaladin
 if not RH.supported then return end
 RH.previewIcon = RH.isRogue and "Interface\\Icons\\Ability_Rogue_Eviscerate"
   or RH.isMage and "Interface\\Icons\\Spell_Frost_FrostBolt02"
   or RH.isWarrior and "Interface\\Icons\\Ability_Warrior_OffensiveStance"
+  or RH.isPaladin and "Interface\\Icons\\Spell_Holy_DevotionAura"
   or "Interface\\Icons\\Ability_Druid_CatForm"
 
 local auraBorderColors = {target = {0, 0, 0, 1}, focus = {0, 0, 0, 1},
@@ -170,6 +172,16 @@ local function Copy(value)
 end
 RH.Copy = Copy
 
+if RH.isPaladin then
+  RH.defaults = Copy(mageDefaults)
+  RH.defaults.omen, RH.defaults.missileBarrage = nil, nil
+  RH.defaults.paladinAura = {enabled = true}
+  local accent = {0.96, 0.55, 0.73, 1}
+  RH.defaults.colors.accent = accent
+  RH.defaults.darkColors.accent = Copy(accent)
+  RH.defaults.cast.color = Copy(accent)
+end
+
 if RH.isWarrior then
   RH.defaults = {
     enabled = true, locked = true,
@@ -212,7 +224,7 @@ local function MigrateSharedDefaults(classStore)
   for _, profile in pairs(classStore.profiles) do
     if type(profile) == "table" then
       profile.y = -250
-      local resource = RH.isRogue and "energy" or RH.isMage and "mana"
+      local resource = RH.isRogue and "energy" or (RH.isMage or RH.isPaladin) and "mana"
         or RH.isWarrior and "rage" or "primary"
       profile[resource] = type(profile[resource]) == "table" and profile[resource] or {}
       profile[resource].height = 20

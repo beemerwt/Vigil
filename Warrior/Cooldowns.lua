@@ -147,7 +147,7 @@ local function Populate(row, which, stance, entries, wanted)
     local id, entry = resolved.id, resolved.entry
     if not stance or Stances.Includes(stance, entry.spellID, id) then
       local frame
-      if entry.mode == "aura" and entry.hideAbsent ~= false and CDM.NativeAvailable() then
+      if CDM.UsesNativeAuraGroup(entry, which) then
         conditional[#conditional + 1] = entry
       else
         fixed = fixed + 1

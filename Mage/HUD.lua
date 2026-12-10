@@ -1,5 +1,5 @@
 local _, RH = ...
-if not RH.isMage then return end
+if not (RH.isMage or RH.isPaladin) then return end
 
 local Health = RH.HUDHealth
 
@@ -78,7 +78,14 @@ local function Build()
   RH.manaBar = mana
   RH.manaText = manaText
   health = Bar(hud, "health")
-  combatGradient = health:CreateTexture(nil, "OVERLAY", nil, 3)
+  local healthEffects = health
+  if RH.isPaladin then
+    -- The seal tint sits between the health fill and these effects.
+    healthEffects = CreateFrame("Frame", nil, health)
+    healthEffects:SetAllPoints(health)
+    healthEffects:SetFrameLevel(health:GetFrameLevel() + 4)
+  end
+  combatGradient = healthEffects:CreateTexture(nil, "OVERLAY", nil, 3)
   combatGradient:SetTexture(WHITE)
   combatGradient:SetAllPoints(health)
   combatGradient:Hide()
@@ -96,7 +103,7 @@ local function Build()
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
 
-  RH.HUDPredictions.AttachHealth(health)
+  RH.HUDPredictions.AttachHealth(health, healthEffects)
   UpdateManaPrediction = RH.HUDPredictions.AttachMana({mana = mana})
   RH.HUDGCD.Attach(mana, manaOverlay)
 end
@@ -227,7 +234,7 @@ end
 
 function RH.UpdateManaColor()
   if not mana or not RH.db then return end
-  if RH.db.omen.enabled and RH.clearcastingActive then mana:SetStatusBarColor(0.3, 0.9, 1)
+  if RH.isMage and RH.db.omen.enabled and RH.clearcastingActive then mana:SetStatusBarColor(0.3, 0.9, 1)
   else mana:SetStatusBarColor(Color("mana")) end
 end
 

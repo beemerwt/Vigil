@@ -31,6 +31,9 @@ local function Activate(name, profile)
     profile.health.pvpIndicator = nil
     profile.health.combatIcon = nil
   end
+  if RH.isPaladin and type(profile.paladinSeal) == "table" then
+    profile.paladinSeal.color = nil
+  end
   RH.store.profiles[name] = profile
   RH.store.active = name
   RH.db = profile
