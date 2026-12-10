@@ -73,7 +73,7 @@ local function Dependency(path)
   local required = {}
   local parents = {cast = true, health = true, energy = true, mana = true, primary = true,
     secondary = true, combo = true, swing = true, gcd = true, poison = true,
-    hints = true, sounds = true, shift = true, omen = true}
+    hints = true, sounds = true, shift = true, omen = true, paladinSeal = true}
   if parents[root] and child ~= "enabled" and not (root == "mana" and RH.isDruid) then
     required[#required + 1] = root .. ".enabled"
   end

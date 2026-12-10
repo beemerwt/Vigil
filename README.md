@@ -1,6 +1,6 @@
 # Vigil
 
-Vigil is a movable HUD for Mage, Rogue, Druid, and Warrior on WoW Forever. It loads no HUD on other classes. RogueHUD provides the foundation. Vigil includes Rogue poisons and cues, form-aware Druid resources and a shift counter, and prediction overlays.
+Vigil is a movable HUD for Mage, Rogue, Druid, Warrior, and Paladin on WoW Forever. It loads no HUD on other classes. RogueHUD provides the foundation. Vigil includes Rogue poisons and cues, form-aware Druid resources and a shift counter, and prediction overlays.
 
 Place the folder at `Interface/AddOns/Vigil`, then enable Vigil on a supported character. Open settings with `/vigil`, `/vhud`, the minimap button, or **Options > AddOns > Vigil**.
 
@@ -10,7 +10,7 @@ Open Vigil Cooldown Settings with `/vigilcdm` or the **Cooldown Manager** button
 
 By default, each HUD sits 250 pixels below screen center, shows a 20-pixel health bar and a 20-pixel main resource bar, and places the castbar above the HUD. Existing Vigil profiles receive these values once; later edits are preserved.
 
-The health bar shows predicted incoming healing after heal absorbs. On Mage and Druid, the mana bar shades the amount an active cast or channel is expected to spend. The Druid overlay follows mana between the primary and secondary bars as forms change. Use the Bars page to customize each prediction’s toggle and color for the active HUD profile. Preview HUD shows sample overlays.
+The health bar shows predicted incoming healing after heal absorbs. On Mage, Druid, and Paladin, the mana bar shades the amount an active cast or channel is expected to spend. The Druid overlay follows mana between the primary and secondary bars as forms change. Use the Bars page to customize each prediction’s toggle and color for the active HUD profile. Preview HUD shows sample overlays.
 
 Vigil Cooldown Settings starts from Blizzard's factory Essential and Utility categories and order. Click an icon to pick it up, or hold and drag it. Releasing over an editable row places it; releasing elsewhere keeps it on the pointer for a later click. Escape or an outside click cancels. The `+` on each Essential and Utility header opens a searchable spell picker with a single-ID input. Dragging from the spellbook also adds a copy. Right-click an icon to choose cooldown or aura tracking; auras can use a separate spell ID, unit, buff/debuff type, and caster filter. Aura tracking uses the configured aura spell ID to identify the aura; Frost Nova, Polymorph, and known class rank families accept their listed ranks. **Caster: mine** uses the game's player filter (including player-controlled sources); **Caster: any** tracks all casters. On clients with restricted aura data, **Hide** and **Keep dim slot** use Blizzard's native aura display for presence and timers. Essential icons form one centered row in editor order at the chosen size and gap, even in combat. The row does not wrap or shrink; it may extend beyond the HUD width. **When absent: Hide** removes an inactive aura without leaving a slot, and the visible row recenters. **Keep dim slot** leaves a dim icon in its editor position and draws the active aura over it. A bar containing only hidden auras keeps its vertical space in the HUD stack. Target, focus, player, and pet aura icons have separate border colors, each black by default. The HUD preview uses sample icons. The second tab shows Blizzard's tracked buffs, bars, and items for context, plus Vigil's Not Displayed row. Cooldown presets are shared by class, while each character chooses its active preset. Blizzard Baseline is read-only; Save from it prompts for a new preset name. Save on a custom preset overwrites that preset, and Cancel discards the draft. The preset menu can copy, rename, delete, or import a legacy cooldown arrangement from a HUD profile. Presets store spell arrangements only, so HUD settings and Blizzard's saved layout are unchanged. Rogue and Druid use known-spell catalogues if game data cannot be read. Hiding Blizzard's cooldown frames is configurable and enabled by default; Vigil restores the prior display setting when disabled or at logout. Existing HUD addons can remain enabled, so their frames may overlap Vigil.
 
@@ -43,6 +43,12 @@ Druid has four overlaid Essential bars for caster, Moonkin, Cat, and Bear. Only 
 The Warrior HUD shows rage, health, a global cooldown border on the rage bar, a castbar, and swing timers. With swing timers enabled, the main-hand timer is always visible. The off-hand timer appears once the Warrior has learned Dual Wield and equipped an off-hand weapon. A shield, empty slot, or held non-weapon uses the single-timer layout.
 
 Battle, Defensive, and Berserker Stance each have an Essential row. The HUD switches rows with the active stance, including in combat. All three rows use the same cooldown preset, and Utility is shared. Abilities with known stance restrictions appear in their applicable Essential rows. Use the Cooldown Manager to change the entries or configure a Warrior aura. Warrior HUD profiles use `VIG1:WARRIOR:` codes.
+
+## Paladin
+
+The Paladin HUD includes mana, health, a global cooldown border on the mana bar, a castbar, and editable Essential and Utility cooldown rows. The icon to the left of the HUD shows your selected Paladin aura and disappears when you clear your selection. Use **Active Aura Icon** on the Bars page to hide it. Preview HUD shows Devotion Aura while the setting is enabled. Paladin HUD profiles use `VIG1:PALADIN:` codes.
+
+**Active Seal Fill** tints the filled portion of the health bar with the active seal's color, including before combat. Use the individual seal color pickers on the Bars page to customize the active profile. The combat gradient can appear over the tint. Preview HUD uses your live seal state.
 
 ## License and credit
 

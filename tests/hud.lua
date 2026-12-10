@@ -41,6 +41,7 @@ function methods:SetAllPoints(target) self.allPoints = target end
 function methods:SetPoint(...) self.point = {...} end
 function methods:ClearAllPoints() self.point, self.allPoints = nil, nil end
 function methods:SetTexture(texture) self.texture = texture end
+function methods:SetGradientAlpha(axis) self.gradient = axis end
 function methods:SetAtlas(atlas)
   self.atlas = atlas
   if atlas == "combat_swords-icon" then
@@ -115,11 +116,13 @@ local hudFiles = {
   ["Core.lua"] = true, ["HUDProfiles.lua"] = true, ["Style.lua"] = true, ["Rogue/Data.lua"] = true,
   ["Druid/Forms.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true, ["HUDPredictions.lua"] = true,
   ["Warrior/Swings.lua"] = true, ["Warrior/HUD.lua"] = true, ["Mage/HUD.lua"] = true, ["Rogue/HUD.lua"] = true, ["Druid/HUD.lua"] = true,
+  ["Paladin/Aura.lua"] = true, ["Paladin/Seal.lua"] = true,
 }
 
-local warriorCooldownFiles = {
+local cooldownFiles = {
   ["CooldownModel.lua"] = true, ["CooldownAura.lua"] = true, ["CooldownIcons.lua"] = true,
   ["Warrior/Stances.lua"] = true, ["Warrior/Cooldowns.lua"] = true,
+  ["Mage/Cooldowns.lua"] = true,
 }
 
 local function LoadHUD(class, loadCooldowns, loadSettings)
@@ -128,7 +131,7 @@ local function LoadHUD(class, loadCooldowns, loadSettings)
   if loadSettings then SlashCmdList = {} end
   local addon = {}
   for path in io.lines("Vigil.toc") do
-    if hudFiles[path] or loadCooldowns and warriorCooldownFiles[path]
+    if hudFiles[path] or loadCooldowns and cooldownFiles[path]
       or loadSettings and (path == "UIWidgets.lua" or path == "OptionsUI.lua" or path:match("/Options%.lua$")) then
       assert(loadfile(path))("Vigil", addon)
     end
@@ -233,13 +236,14 @@ end
 
 local classes = {
   {"MAGE", "mana", "manaBar", "manaText"},
+  {"PALADIN", "mana", "manaBar", "manaText"},
   {"ROGUE", "energy", "energyBar", "energyText"},
   {"DRUID", "primary", "energyBar", "energyText"},
   {"WARRIOR", "rage", "rageBar", "rageText"},
 }
 
 for _, class in ipairs(classes) do TestGCD(unpack(class)) end
-print("PASS: GCD timing, preview, and profile changes across all four HUDs")
+print("PASS: GCD timing, preview, and profile changes across all five HUDs")
 
 local function VisibleTint(frame, red, green, blue)
   if not frame:IsShown() then return end
@@ -300,9 +304,9 @@ local function TestHealingPrediction(class)
 end
 
 for _, class in ipairs(classes) do TestHealingPrediction(class[1]) end
-print("PASS: incoming healing prediction across all four HUDs")
+print("PASS: incoming healing prediction across all five HUDs")
 
-local function TestProtectedHealingPrediction()
+local function TestProtectedHealingPrediction(class)
   now, gcdInfo, inCombat = 10, nil, false
   local health, incoming, absorbs = 50, 0, 10
   local nativeReadFails
@@ -346,7 +350,7 @@ local function TestProtectedHealingPrediction()
     calculator.health, calculator.incoming, calculator.absorbs = health, incoming, absorbs
   end
 
-  local addon = LoadHUD("DRUID")
+  local addon = LoadHUD(class)
   Dispatch(addon, "PLAYER_LOGIN")
   local healthBar = addon.healthBar
   local function PredictionWidth(frame)
@@ -427,7 +431,8 @@ local function TestProtectedHealingPrediction()
   UnitHealthMax = function() return 240000 end
 end
 
-TestProtectedHealingPrediction()
+TestProtectedHealingPrediction("DRUID")
+TestProtectedHealingPrediction("PALADIN")
 print("PASS: native incoming healing prediction with protected values")
 
 local function AdvanceFrames(frame, elapsed)
@@ -531,8 +536,9 @@ local function TestManaPrediction(class)
 end
 
 TestManaPrediction("MAGE")
+TestManaPrediction("PALADIN")
 TestManaPrediction("DRUID")
-print("PASS: mana prediction for Mage and form-dependent Druid mana bars")
+print("PASS: mana prediction for Mage, Paladin, and form-dependent Druid mana bars")
 
 local function FindLabel(frame, text)
   if not frame:IsShown() then return end
@@ -544,6 +550,254 @@ local function FindLabel(frame, text)
     if owner then return owner end
   end
 end
+
+local function TestPaladinAura()
+  now, gcdInfo, inCombat = 10, nil, false
+  local count, activeSlot = 2, 1
+  local spellIDs = {465, 7294}
+  local originalIcons = {[465] = 135893, [7294] = 135873}
+  local sharedTexture = 134400
+  GetNumShapeshiftForms = function() return count end
+  GetShapeshiftFormInfo = function(index)
+    return sharedTexture, index == activeSlot, true, spellIDs[index]
+  end
+  local originalGetSpellTexture = C_Spell.GetSpellTexture
+  C_Spell.GetSpellTexture = function(spellID)
+    assert(spellID ~= secret, "the icon lookup requires a readable spell ID")
+    return sharedTexture, originalIcons[spellID], sharedTexture
+  end
+  local originalUnitPower = UnitPower
+  local mana = 35
+  UnitPower = function(unit, powerType)
+    assert(unit == "player" and powerType == Enum.PowerType.Mana, "Paladin must read the player's mana")
+    return mana
+  end
+
+  local addon = LoadHUD("PALADIN", false, true)
+  local originalClassColors = RAID_CLASS_COLORS
+  RAID_CLASS_COLORS = {PALADIN = {r = 0.96, g = 0.55, b = 0.73}}
+  VigilDB = {settingsUI = {accent = "class"}}
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+  Dispatch(addon, "PLAYER_LOGIN")
+  assert(addon.UIWidgets.Accent()[3] == 0.73, "global Auto Class accent should use the Paladin color")
+  assert(addon.manaBar.value == 35 and addon.manaText.text == "35")
+  mana = 50
+  Dispatch(addon, "UNIT_POWER_UPDATE", "player", "MANA")
+  assert(addon.manaBar.value == 50 and addon.manaText.text == "50", "the mana bar should update as mana changes")
+  local icon
+  for _, child in ipairs(addon.hud.children) do
+    if child.point and child.point[1] == "RIGHT" and child.point[2] == addon.hud
+      and child.point[3] == "LEFT" and child.point[4] == -4 then
+      icon = child
+      break
+    end
+  end
+  assert(icon and icon:GetWidth() == 38 and icon:GetHeight() == 38, "match the Druid shift badge")
+  assert(icon:IsShown() and icon.texture.texture == originalIcons[465], "login should show Devotion Aura's original icon")
+
+  inCombat, activeSlot = true, 2
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+  assert(icon:IsShown() and icon.texture.texture == originalIcons[7294],
+    "switching auras in combat should show Retribution Aura's original icon")
+  activeSlot = nil
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORM")
+  assert(not icon:IsShown() and icon.texture.texture == nil, "clearing the selection should hide the icon")
+  Dispatch(addon, "UNIT_AURA", "player")
+  assert(not icon:IsShown(), "buff changes alone should leave the icon hidden")
+
+  inCombat = false
+  Dispatch(addon, "PLAYER_REGEN_ENABLED")
+  addon.preview = true
+  Refresh(addon)
+  assert(icon:IsShown() and icon.texture.texture == "Interface\\Icons\\Spell_Holy_DevotionAura",
+    "preview should show Devotion Aura even without a selection")
+  addon.ShowOptions("bars")
+  local toggle = assert(FindLabel(VigilOptions, "Active Aura Icon"))
+  assert(toggle:GetChecked(), "the aura icon should be enabled by default")
+  assert(not FindLabel(VigilOptions, "Clearcasting alert") and not FindLabel(VigilOptions, "Missile Barrage alert"))
+  toggle:SetChecked(false)
+  toggle.scripts.OnClick(toggle)
+  assert(not icon:IsShown() and not addon.db.paladinAura.enabled)
+  toggle:SetChecked(true)
+  toggle.scripts.OnClick(toggle)
+  assert(icon:IsShown())
+
+  addon.preview, activeSlot = false, 2
+  Refresh(addon)
+  assert(icon.texture.texture == originalIcons[7294], "closing preview should restore the live aura")
+  originalIcons[7294] = secret
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORMS")
+  assert(not icon:IsShown() and icon.texture.texture == nil, "an unreadable original icon should clear the badge")
+  originalIcons[7294] = 135873
+  Dispatch(addon, "PLAYER_ENTERING_WORLD")
+  assert(icon:IsShown() and icon.texture.texture == originalIcons[7294])
+  spellIDs[2] = secret
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORMS")
+  assert(not icon:IsShown() and icon.texture.texture == nil, "an unreadable spell ID should clear the badge")
+  spellIDs[2] = 7294
+  C_Spell.GetSpellTexture = nil
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORMS")
+  assert(not icon:IsShown() and icon.texture.texture == nil, "a missing icon lookup should clear the badge")
+  count = secret
+  Dispatch(addon, "UPDATE_SHAPESHIFT_FORMS")
+  assert(not icon:IsShown(), "an unreadable slot count should clear the live icon")
+  count = 2
+  addon.db.enabled = false
+  Refresh(addon)
+  assert(not icon:IsShown() and not addon.hud:IsShown())
+  GetNumShapeshiftForms, GetShapeshiftFormInfo = nil, nil
+  C_Spell.GetSpellTexture = originalGetSpellTexture
+  UnitPower, RAID_CLASS_COLORS = originalUnitPower, originalClassColors
+end
+
+TestPaladinAura()
+print("PASS: Paladin aura icon follows selection, combat, settings, and preview")
+
+local function TestPaladinSealFill()
+  now, gcdInfo, inCombat = 10, nil, false
+  local createFrame = CreateFrame
+  local slots = {}
+  local rejectSlot
+  CustomAuraContainerAuraProcessingPolicy = {None = 0}
+  CreateFrame = function(kind, name, parent)
+    local frame = createFrame(kind, name, parent)
+    if kind == "AuraContainer" then
+      function frame:SetAuraProcessingPolicy(policy) self.policy = policy end
+      function frame:SetUnit(unit) self.unit = unit end
+      function frame:AddAuraSlot(key, filter, slot)
+        if rejectSlot then error("Aura slot unavailable") end
+        assert(not slots[key], "each seal must have a unique native slot")
+        local button = createFrame("AuraButton", nil, self)
+        slot.initializeFrame(button)
+        button:Hide()
+        slots[key] = {button = button, filter = filter, ids = slot.candidateFilters.includeSpellIDs}
+      end
+    end
+    return frame
+  end
+  local auraQueries = 0
+  C_UnitAuras = {GetPlayerAuraBySpellID = function()
+    auraQueries = auraQueries + 1
+    return secret
+  end}
+  UnitAffectingCombat = function() return inCombat end
+  UnitHealth = function() return 50 end
+  UnitHealthMax = function() return 100 end
+  UnitGetIncomingHeals = function() return 10 end
+
+  local addon = LoadHUD("PALADIN", false, true)
+  Dispatch(addon, "PLAYER_LOGIN")
+  for _, expected in ipairs({
+    {"righteousness", 21084, 255, 211, 77},
+    {"crusader", 21082, 255, 150, 61},
+    {"fury", 1311649, 239, 68, 68},
+    {"command", 20375, 192, 132, 252},
+    {"justice", 20164, 224, 224, 224},
+    {"light", 20165, 101, 221, 128},
+    {"wisdom", 20166, 69, 154, 255},
+  }) do
+    local seal, id, r, g, b = unpack(expected)
+    local slot = assert(slots["VigilPaladinSeal_" .. seal])
+    local container = slot.button.parent
+    assert(container.unit == "player" and container.policy == 0 and slot.filter == "HELPFUL" and slot.ids[id])
+    local color = slot.button.regions[1].tint
+    assert(color[1] == r / 255 and color[2] == g / 255 and color[3] == b / 255 and color[4] == 1,
+      "expected the default color for " .. seal)
+  end
+  local bar = addon.healthBar
+  local button = slots.VigilPaladinSeal_righteousness.button
+  local commandButton = slots.VigilPaladinSeal_command.button
+  local commandTint = commandButton.regions[1]
+  local furyButton = slots.VigilPaladinSeal_fury.button
+  local tint = assert(button.regions[1])
+  local host = button.parent.parent
+  local gradient
+  for _, child in ipairs(bar.children) do
+    for _, region in ipairs(child.regions) do
+      if region.gradient then gradient = region end
+    end
+  end
+  assert(tint.allPoints == bar:GetStatusBarTexture() and tint.texture == bar:GetStatusBarTexture().texture,
+    "the seal artwork should use the live filled area and the configured texture")
+  local function TintVisible()
+    if host.alpha ~= 1 or not bar:IsShown() or not addon.hud:IsShown() then return false end
+    for _, slot in pairs(slots) do
+      if slot.button:IsShown() then return true end
+    end
+    return false
+  end
+  local function NativeAuraChanged(spellID)
+    for _, slot in pairs(slots) do slot.button:SetShown(slot.ids[spellID] == true) end
+    Dispatch(addon, "UNIT_AURA", "player")
+  end
+  assert(not TintVisible())
+  NativeAuraChanged(25780) -- Righteous Fury
+  assert(not TintVisible(), "an unrelated Paladin buff must not change the health fill")
+  NativeAuraChanged(21084)
+  assert(TintVisible() and button:IsShown() and tint.tint[2] == 211 / 255)
+  assert(not gradient:IsShown(), "the seal tint should appear before combat")
+  inCombat = true
+  Dispatch(addon, "PLAYER_REGEN_DISABLED")
+  NativeAuraChanged(1311649)
+  local healing = assert(VisibleTint(bar, 0.55, 1, 0.65))
+  assert(TintVisible() and furyButton:IsShown() and not button:IsShown() and gradient:IsShown() and auraQueries == 0,
+    "switching seals in combat should show only the new seal's tint")
+  assert(furyButton:GetFrameLevel() < gradient.parent:GetFrameLevel()
+    and gradient.parent == healing.parent and healing.parent:GetFrameLevel() < addon.healthText.parent:GetFrameLevel(),
+    "draw seal tint under the combat gradient, healing prediction, and health text")
+  NativeAuraChanged(nil)
+  assert(not TintVisible() and gradient:IsShown() and bar.barColor[1] == addon.db.colors.health[1],
+    "seal expiry should reveal the normal health color and leave the gradient")
+
+  addon.preview = true
+  Refresh(addon)
+  assert(not TintVisible(), "preview must follow live seal absence")
+  NativeAuraChanged(20375)
+  assert(TintVisible(), "preview must show a live seal")
+  addon.preview, inCombat = false, false
+  Dispatch(addon, "PLAYER_REGEN_ENABLED")
+  addon.db.style.barTexture = "blizzard"
+  Refresh(addon)
+  assert(tint.texture == bar:GetStatusBarTexture().texture, "refresh should use the new bar texture")
+  assert(addon.HUDProfiles.Switch("Custom seal"))
+  addon.ShowOptions("bars")
+  local toggle = assert(FindLabel(VigilOptions, "Active Seal Fill"))
+  local color = assert(FindLabel(assert(FindLabel(VigilOptions, "Seal of Command")), "Choose"))
+  ColorPickerFrame = {
+    SetupColorPickerAndShow = function(_, info) info.swatchFunc() end,
+    GetColorRGB = function() return 0.2, 0.4, 0.8 end,
+    GetColorAlpha = function() return 1 end,
+  }
+  color.scripts.OnClick(color)
+  ColorPickerFrame = nil
+  assert(TintVisible() and commandTint.tint[1] == 0.2 and tint.tint[1] == 1,
+    "changing one seal color must leave the other seals alone")
+  inCombat = true
+  toggle:SetChecked(false)
+  toggle.scripts.OnClick(toggle)
+  assert(not TintVisible() and not color:IsEnabled(), "the setting should hide the tint even during combat")
+  inCombat = false
+  Dispatch(addon, "PLAYER_REGEN_ENABLED")
+  assert(addon.HUDProfiles.Switch("Default"))
+  assert(TintVisible() and commandTint.tint[1] == 192 / 255)
+  addon.db.health.enabled = false
+  Refresh(addon)
+  assert(not TintVisible() and host.alpha == 0)
+  addon.db.health.enabled = true
+  addon.db.enabled = false
+  Refresh(addon)
+  assert(not TintVisible() and host.alpha == 0)
+
+  rejectSlot = true
+  addon = LoadHUD("PALADIN")
+  Dispatch(addon, "PLAYER_LOGIN")
+  assert(addon.healthBar.barColor[1] == addon.db.colors.health[1], "failed native setup must leave the health fill usable")
+  CreateFrame, CustomAuraContainerAuraProcessingPolicy, C_UnitAuras = createFrame, nil, nil
+  UnitAffectingCombat, UnitGetIncomingHeals = nil, nil
+end
+
+TestPaladinSealFill()
+print("PASS: Paladin seal fill follows native player buffs, HUD settings, and paint order")
 
 local function FindAtlas(frame, atlas)
   for _, region in ipairs(frame.regions) do
@@ -644,7 +898,7 @@ local function TestPvPFlag(class)
   assert(not addon.ExportProfile():find("6865616C74682E707670496E64696361746F72", 1, true))
   assert(not addon.ExportProfile():find("6865616C74682E636F6D62617449636F6E", 1, true))
   local shared = VigilDB.globalSettings
-  local otherClass = ({MAGE = "WARRIOR", WARRIOR = "DRUID", DRUID = "ROGUE", ROGUE = "MAGE"})[class]
+  local otherClass = ({MAGE = "PALADIN", PALADIN = "WARRIOR", WARRIOR = "DRUID", DRUID = "ROGUE", ROGUE = "MAGE"})[class]
   addon = LoadHUD(otherClass)
   VigilDB = {globalSettings = shared}
   flagged, inCombat = true, true
@@ -657,7 +911,7 @@ local function TestPvPFlag(class)
 end
 
 for _, class in ipairs(classes) do TestPvPFlag(class[1]) end
-print("PASS: account-wide PvP and combat icon settings and visibility across all four HUDs")
+print("PASS: account-wide PvP and combat icon settings and visibility across all five HUDs")
 
 local function TestPredictionSettings(class)
   now, gcdInfo, inCombat = 10, nil, false
@@ -692,7 +946,7 @@ local function TestPredictionSettings(class)
   end
 
   ChangePrediction("Predict incoming healing", "Healing prediction color", class ~= "MAGE")
-  local hasMana = class == "MAGE" or class == "DRUID"
+  local hasMana = class == "MAGE" or class == "DRUID" or class == "PALADIN"
   if hasMana then
     ChangePrediction("Predict mana spent by casts", "Mana prediction color", true)
   else
@@ -709,6 +963,7 @@ local function TestPredictionSettings(class)
 end
 
 TestPredictionSettings("MAGE")
+TestPredictionSettings("PALADIN")
 TestPredictionSettings("DRUID")
 TestPredictionSettings("ROGUE")
 TestPredictionSettings("WARRIOR")
@@ -764,7 +1019,7 @@ local function TestHealthText(class)
 end
 
 for _, class in ipairs(classes) do TestHealthText(class[1]) end
-print("PASS: live, protected, and preview health text across all four HUDs")
+print("PASS: live, protected, and preview health text across all five HUDs")
 
 local function TestWarriorRage()
   local power = 0
@@ -960,3 +1215,38 @@ end
 
 TestWarriorStances()
 print("PASS: Warrior stance rows, shared Utility, and native/explicit cooldown entries")
+
+local function TestPaladinCooldowns()
+  now, inCombat = 100, false
+  local names = {[20271] = "Judgement", [853] = "Hammer of Justice", [498] = "Divine Protection"}
+  C_Spell.GetSpellInfo = function(id)
+    if names[id] then return {spellID = id, name = names[id], iconID = id} end
+  end
+  IsPlayerSpell = function(id) return names[id] ~= nil end
+  Enum.CooldownViewerCategory = {Essential = 0, Utility = 1}
+  C_CooldownViewer = {
+    GetCooldownViewerCategorySet = function(category) return category == 0 and {20271, 853} or {498} end,
+    GetCooldownViewerCooldownInfo = function(id) return {spellID = id} end,
+  }
+
+  local addon = LoadHUD("PALADIN", true)
+  Dispatch(addon, "PLAYER_LOGIN")
+  local rows, cdm = addon.cooldownRows, addon.CDM
+  assert(cdm.ActivePresetName() == "Blizzard Baseline")
+  assert(VisibleSpells(rows.essential) == "20271,853" and VisibleSpells(rows.utility) == "498")
+  assert(addon.essentialAuraDefaults == nil and addon.auraRankIDs == nil, "Mage spell rules must stay class-specific")
+  assert(cdm.BeginDraft())
+  cdm.Override(853, {row = "utility"})
+  assert(cdm.SaveDraftAs("Paladin test"))
+  assert(VisibleSpells(rows.essential) == "20271" and VisibleSpells(rows.utility) == "498,853")
+
+  local account, character = VigilDB, VigilCharacterDB
+  addon = LoadHUD("PALADIN", true)
+  VigilDB, VigilCharacterDB = account, character
+  Dispatch(addon, "PLAYER_LOGIN")
+  assert(addon.CDM.ActivePresetName() == "Paladin test")
+  assert(VisibleSpells(addon.cooldownRows.utility) == "498,853", "login should load the saved cooldown arrangement")
+end
+
+TestPaladinCooldowns()
+print("PASS: Paladin cooldown rows load Blizzard Baseline and save edits in a class preset")

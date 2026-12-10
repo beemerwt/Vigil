@@ -35,3 +35,7 @@ An optional visual warning on an Essential aura icon when its remaining duration
 **Essential row**
 
 The HUD row for cooldown and aura entries in the Essential category. For classes with form- or stance-dependent Essential rows, the active form or stance determines which row is visible.
+
+**Selected Paladin aura**
+
+The aura a Paladin has activated on their own character. A Paladin can benefit from another Paladin’s aura while having no aura of their own selected.

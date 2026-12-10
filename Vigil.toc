@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Vigil
-## Notes: Mage, Rogue, Druid, and Warrior HUD for WoW Forever.
+## Notes: Mage, Rogue, Druid, Warrior, and Paladin HUD for WoW Forever.
 ## Author: Vigil contributors
 ## Version: 0.1.0
 ## SavedVariables: VigilDB
@@ -31,6 +31,8 @@ Mage/HUD.lua
 Druid/HUD.lua
 Warrior/Swings.lua
 Warrior/HUD.lua
+Paladin/Aura.lua
+Paladin/Seal.lua
 Druid/Shift.lua
 Druid/Cues.lua
 Mage/Cues.lua
