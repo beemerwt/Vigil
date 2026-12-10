@@ -168,6 +168,31 @@ local function AssertBarrageCooldown(entry)
 end
 
 local cases = {
+  {"read legacy When absent settings", function(cdm)
+    AddFromPicker("400588")
+    local entry = cdm.Entries("essential")[1]
+    cdm.ShowDetails(entry)
+    Visible("FontString", "Hide")
+    assert(cdm.Update(entry, {hideAbsent = false}))
+    cdm.ShowDetails(entry)
+    Visible("FontString", "Keep dim slot")
+  end},
+  {"save Show when absent", function(cdm, store)
+    AddFromPicker("400588")
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    Visible("FontString", "Action Glow"):GetParent():Fire("OnClick")
+    Visible("FontString", "Hide"):GetParent():Fire("OnClick")
+    Visible("Button", "Show"):Fire("OnClick")
+    assert(not FindVisible("FontString", "Action Glow"), "Show should hide standalone Action Glow")
+    Visible("Button", "Save"):Fire("OnClick")
+    cdm = OpenEditor(Copy(store))
+    cdm.ShowDetails(cdm.Entries("essential")[1])
+    assert(not FindVisible("FontString", "Action Glow"), "reopening should restore Show")
+    Visible("FontString", "Show"):GetParent():Fire("OnClick")
+    Visible("Button", "Keep dim slot"):Fire("OnClick")
+    assert(Visible("FontString", "Action Glow"):GetParent():GetChecked(),
+      "switching back should restore the saved glow")
+  end},
   {"save an Essential aura Timer Alert", function(cdm, store)
     AddFromPicker("400588")
     cdm.ShowDetails(cdm.Entries("essential")[1])

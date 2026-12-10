@@ -1,12 +1,13 @@
 -- Run from the Vigil directory with: luajit tests/aura_lookup.lua
 local now = 100
 local auraByID = {}
-local messages = {}
+local messages, events = {}, {}
+local tick
 local names = {[122] = "Frost Nova", [865] = "Frost Nova", [6131] = "Frost Nova", [10230] = "Frost Nova",
   [118] = "Polymorph", [12824] = "Polymorph", [12825] = "Polymorph", [12826] = "Polymorph"}
 
 SlashCmdList = {}
-CreateFrame = function() return {SetScript = function() end} end
+CreateFrame = function() return {SetScript = function(_, event, handler) if event == "OnUpdate" then tick = handler end end} end
 GetTime = function() return now end
 C_UnitAuras = {
   GetAuraDataBySpellName = function() return nil end,
@@ -22,7 +23,8 @@ local RH = {
   IsSecret = function() return false end,
   SpellInfo = function(id) return names[id] and {name = names[id]} or nil end,
   Message = function(text) messages[#messages + 1] = text end,
-  On = function() end, AddRefresh = function() end,
+  On = function(event, handler) events[event] = events[event] or {}; table.insert(events[event], handler) end,
+  AddRefresh = function() end,
 }
 assert(loadfile("CooldownModel.lua"))("Vigil", RH)
 assert(loadfile("CooldownAura.lua"))("Vigil", RH)
@@ -31,7 +33,7 @@ assert(loadfile("Mage/Cooldowns.lua"))("Vigil", RH)
 
 local function Frame()
   local cooldown = {
-    Clear = function(self) self.cleared = true end,
+    Clear = function(self) self.start, self.duration = nil, nil end,
     SetCooldown = function(self, start, duration) self.start, self.duration = start, duration end,
     SetDrawSwipe = function() end, SetHideCountdownNumbers = function() end,
   }
@@ -141,4 +143,71 @@ assert(ShowsRedBorder(borderIcon), "Border should show a red outline independent
 RH.CDM.UntrackAura(borderIcon)
 assert(not ShowsRedBorder(borderIcon), "untracking must clear the red border")
 
+local showIcon, relayouts = Frame(), 0
+local showEntry = {row = "essential", mode = "aura", spellID = 118, auraID = 118,
+  unit = "target", auraKind = "debuff", caster = "mine", whenAbsent = "show",
+  timerAlert = true, timerAlertSeconds = 1.5, actionGlow = true}
+local unitExists, targetAuras = true, {}
+UnitExists = function(unit) return unit == "target" and unitExists end
+C_UnitAuras.GetUnitAuras = function(unit, filter)
+  assert(unit == "target" and filter == "HARMFUL|PLAYER")
+  return targetAuras
+end
+local function Fire(event, unit)
+  for _, handler in ipairs(events[event]) do handler(event, unit) end
+end
+RH.CDM.UntrackAura(otherCaster)
+now = 140
+RH.CDM.TrackAura(showIcon, showEntry, function() relayouts = relayouts + 1 end)
+assert(not showIcon.hiddenByAura and showIcon.alpha == 1 and ShowsRedBorder(showIcon),
+  "Show should alert on initial confirmed absence")
+local targetAura = {spellId = 12826, duration = 10, expirationTime = 150}
+targetAuras[1] = targetAura
+Fire("UNIT_AURA", "target")
+assert(showIcon.hiddenByAura and not ShowsRedBorder(showIcon), "a fresh application should hide the icon")
+now = 148.5
+local beforeAlert = relayouts
+tick(nil, 0.01)
+assert(not showIcon.hiddenByAura and ShowsRedBorder(showIcon) and showIcon.cooldown.duration == 10,
+  "the threshold should reveal the icon with its countdown")
+assert(relayouts == beforeAlert + 1, "the threshold should request a reflow")
+now = 150
+tick(nil, 0.01)
+assert(not showIcon.hiddenByAura and ShowsRedBorder(showIcon) and not showIcon.cooldown.duration,
+  "expiration should clear the countdown and leave the alert visible")
+
+targetAura.expirationTime = 151
+Fire("UNIT_AURA", "target")
+assert(not showIcon.hiddenByAura and ShowsRedBorder(showIcon), "a short application should alert immediately")
+targetAura.expirationTime = 165
+Fire("UNIT_AURA", "target")
+assert(showIcon.hiddenByAura and not ShowsRedBorder(showIcon), "a refresh above the threshold should hide")
+targetAuras = {}
+Fire("UNIT_AURA", "target")
+assert(not showIcon.hiddenByAura and ShowsRedBorder(showIcon), "an early dispel should show the alert")
+Fire("PLAYER_TARGET_CHANGED")
+assert(not showIcon.hiddenByAura and ShowsRedBorder(showIcon), "an unbuffed new target should show the alert")
+unitExists = false
+Fire("PLAYER_TARGET_CHANGED")
+assert(showIcon.hiddenByAura and not ShowsRedBorder(showIcon), "no target should hide the tracker")
+unitExists = true
+showEntry.timerAlertEffect = "actionGlow"
+Fire("PLAYER_TARGET_CHANGED")
+assert(showIcon.actionGlow and showIcon.actionGlow.shown, "Show should apply the selected Action Glow effect")
+showEntry.timerAlert = false
+RH.CDM.UpdateAura(showIcon)
+assert(not showIcon.hiddenByAura and not showIcon.actionGlow.shown,
+  "Show should use a plain icon when Timer Alert is disabled")
+
+C_UnitAuras.GetUnitAuras = nil
+C_UnitAuras.GetAuraDataByIndex = function(_, index) return targetAuras[index] end
+targetAuras[1] = targetAura
+RH.CDM.UpdateAura(showIcon)
+assert(showIcon.hiddenByAura, "indexed lookup should detect an active aura on older clients")
+targetAuras[1] = nil
+RH.CDM.UpdateAura(showIcon)
+assert(not showIcon.hiddenByAura, "indexed lookup should confirm an absent aura")
+RH.CDM.UntrackAura(showIcon)
+
 print("PASS: direct spell ID lookup restores Frost Nova and Polymorph across ranks")
+print("PASS: Show follows aura presence, timer thresholds, and unit changes")

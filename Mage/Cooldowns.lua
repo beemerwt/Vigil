@@ -1,5 +1,5 @@
 local _, RH = ...
-if not RH.isMage then return end
+if not (RH.isMage or RH.isPaladin) then return end
 
 local Icons = RH.CooldownIcons
 local rows = {}
@@ -10,13 +10,15 @@ local armedRange = {}
 local FROST_NOVA_RANKS = {122, 865, 6131, 10230}
 local POLYMORPH_RANKS = {118, 12824, 12825, 12826}
 local ARCANE_INTELLECT_RANKS = {1459, 1460, 1461, 10156, 10157}
-RH.essentialAuraDefaults = {
-  [400588] = {mode = "aura", auraID = 400589, unit = "player", auraKind = "buff",
-    caster = "any", hideAbsent = true},
-}
-RH.auraRankIDs = {}
-for _, ranks in ipairs({FROST_NOVA_RANKS, POLYMORPH_RANKS, ARCANE_INTELLECT_RANKS}) do
-  for _, id in ipairs(ranks) do RH.auraRankIDs[id] = ranks end
+if RH.isMage then
+  RH.essentialAuraDefaults = {
+    [400588] = {mode = "aura", auraID = 400589, unit = "player", auraKind = "buff",
+      caster = "any", hideAbsent = true},
+  }
+  RH.auraRankIDs = {}
+  for _, ranks in ipairs({FROST_NOVA_RANKS, POLYMORPH_RANKS, ARCANE_INTELLECT_RANKS}) do
+    for _, id in ipairs(ranks) do RH.auraRankIDs[id] = ranks end
+  end
 end
 
 local function IsFrostNova(id)
@@ -34,7 +36,9 @@ local function Entries(which)
   for _, entry in ipairs(base) do
     local id = entry.spellID
     local known = entry.mode == "aura" and id
-      or RH.BestKnownForID(id) or (IsFrostNova(id) and RH.KnownRank(FROST_NOVA_RANKS)) or (RH.preview and id)
+      or RH.BestKnownForID(id)
+      or (RH.isMage and IsFrostNova(id) and RH.KnownRank(FROST_NOVA_RANKS))
+      or (RH.preview and id)
     local key = entry.uid or (tostring(id) .. ":" .. (entry.mode or "cooldown"))
     if known and not seen[key] then
       entry.spellID = known
@@ -144,7 +148,7 @@ local function Refresh()
     local allEntries = RH.db.enabled and cfg[which] and available or {}
     local entries, conditional = {}, {}
     for _, entry in ipairs(allEntries) do
-      if entry.mode == "aura" and entry.hideAbsent ~= false and RH.CDM.NativeAvailable() then
+      if RH.CDM.UsesNativeAuraGroup(entry, which) then
         conditional[#conditional + 1] = entry
       else
         entries[#entries + 1] = entry

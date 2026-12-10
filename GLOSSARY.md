@@ -30,7 +30,7 @@ An optional highlight around a tracked aura icon in Vigil’s Essential spell ba
 
 **Timer Alert**
 
-An optional visual warning on an Essential aura icon when its remaining duration reaches the player’s threshold.
+An optional visual warning on an Essential aura icon when its remaining duration reaches the player’s threshold. With **When absent: Show**, the warning also appears while the aura is absent.
 
 **Essential row**
 
