@@ -80,7 +80,7 @@ pages.bars = function()
   Note("Top to bottom. Disabled bars keep their place in this list and take no HUD space.")
   local names = {
     essential = "Essential cooldowns", health = "Health",
-    mana = "Mana", utility = "Utility cooldowns",
+    mana = "Mana", seal = "Seal Timer", utility = "Utility cooldowns",
   }
   for index, key in ipairs(RH.db.barOrder) do
     local frame = Row()
@@ -131,7 +131,21 @@ pages.bars = function()
     Header("PALADIN AURA")
     Toggle("Active Aura Icon", "paladinAura.enabled")
     Header("PALADIN SEAL")
-    Toggle("Active Seal Fill", "paladinSeal.enabled")
+    Toggle("Seal Timer", "paladinSeal.enabled")
+    Number("Seal Timer Height", "paladinSeal.height", 1, 20, 1)
+    Toggle("Seal Timer Action Glow", "paladinSeal.actionGlow")
+    local threshold = RH.PaladinSealTimer
+    local input
+    input = TextInput("Glow Threshold (seconds)", tostring(threshold.GlowThreshold()), function(value)
+      local seconds = tonumber(value)
+      if threshold.ValidGlowThreshold(seconds) then
+        RH.db.paladinSeal.glowThreshold = seconds
+        RH.Refresh()
+      else
+        RH.Message("Enter a positive number of seconds.")
+      end
+      input:SetText(tostring(threshold.GlowThreshold()))
+    end, "paladinSeal.glowThreshold")
     for _, seal in ipairs(RH.PaladinSeals) do
       ColorSetting(seal.label, "paladinSeal.colors." .. seal.key)
     end

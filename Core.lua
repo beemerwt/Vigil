@@ -174,6 +174,7 @@ RH.Copy = Copy
 
 if RH.isPaladin then
   RH.defaults = Copy(mageDefaults)
+  RH.defaults.barOrder = {"essential", "health", "mana", "seal", "utility"}
   RH.defaults.omen, RH.defaults.missileBarrage = nil, nil
   RH.defaults.paladinAura = {enabled = true}
   local accent = {0.96, 0.55, 0.73, 1}
@@ -301,8 +302,17 @@ function RH.NormalizeBarOrder(db)
       end
     end
   end
+  local addPaladinSeal = RH.isPaladin and not seen.seal
   for _, key in ipairs(RH.defaults.barOrder) do
-    if not seen[key] then normalized[#normalized + 1] = key end
+    if not seen[key] and not (addPaladinSeal and key == "seal") then normalized[#normalized + 1] = key end
+  end
+  if addPaladinSeal then
+    for index, key in ipairs(normalized) do
+      if key == "mana" then
+        table.insert(normalized, index + 1, "seal")
+        break
+      end
+    end
   end
   db.barOrder = normalized
 end

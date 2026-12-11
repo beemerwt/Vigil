@@ -9,7 +9,7 @@ for _, name in ipairs({
   "RegisterEvent", "SetFrameStrata", "SetMovable", "EnableMouse", "RegisterForDrag",
   "HookScript", "SetFont", "SetTextColor", "SetJustifyH",
   "SetScale", "SetTexCoord", "SetDesaturated",
-  "SetBlendMode", "SetResizable", "SetClampedToScreen", "SetAutoFocus", "SetWordWrap",
+  "SetBlendMode", "SetResizable", "SetClampedToScreen", "SetAutoFocus", "SetWordWrap", "ClearFocus",
   "EnableMouseWheel", "EnableKeyboard", "SetScrollChild", "SetVerticalScroll",
   "SetOrientation", "SetValueStep", "SetThumbTexture", "HasFocus", "GetVerticalScrollRange",
 }) do
@@ -41,6 +41,18 @@ function methods:SetAllPoints(target) self.allPoints = target end
 function methods:SetPoint(...) self.point = {...} end
 function methods:ClearAllPoints() self.point, self.allPoints = nil, nil end
 function methods:SetTexture(texture) self.texture = texture end
+function methods:SetColorTexture(...) self.tint = {...} end
+function methods:CreateAnimationGroup()
+  return {
+    SetLooping = function() end,
+    Play = function(self) self.playing = true end,
+    Stop = function(self) self.playing = false end,
+    CreateAnimation = function()
+      return {SetOrder = function() end, SetDuration = function() end,
+        SetFromAlpha = function() end, SetToAlpha = function() end}
+    end,
+  }
+end
 function methods:SetGradientAlpha(axis) self.gradient = axis end
 function methods:SetAtlas(atlas)
   self.atlas = atlas
@@ -653,24 +665,48 @@ end
 TestPaladinAura()
 print("PASS: Paladin aura icon follows selection, combat, settings, and preview")
 
-local function TestPaladinSealFill()
+local function TestPaladinSealTimer()
   now, gcdInfo, inCombat = 10, nil, false
   local createFrame = CreateFrame
   local slots = {}
-  local rejectSlot
+  local rejectBinding, rejectAlertBinding
   CustomAuraContainerAuraProcessingPolicy = {None = 0}
+  Enum.StatusBarTimerDirection = {RemainingTime = 1}
+  Enum.DurationTextBindingProperty = {RemainingDuration = 1}
+  Enum.LuaCurveType = {Step = 1}
+  C_StringUtil = {CreateNumericRuleFormatter = function()
+    return {SetBreakpoints = function(self, points) self.points = points end}
+  end}
+  C_CurveUtil = {CreateColorCurve = function() return {SetType = function() end, AddPoint = function() end} end}
+  CreateColor = function(...) return {...} end
+  C_DurationUtil = {CreateDurationTextBinding = function()
+    return {
+      SetExpiredText = function(self, value) self.expired = value end,
+      SetZeroDurationText = function(self, value) self.zero = value end,
+      SetUpdateInterval = function() end,
+    }
+  end}
   CreateFrame = function(kind, name, parent)
     local frame = createFrame(kind, name, parent)
     if kind == "AuraContainer" then
       function frame:SetAuraProcessingPolicy(policy) self.policy = policy end
       function frame:SetUnit(unit) self.unit = unit end
-      function frame:AddAuraSlot(key, filter, slot)
-        if rejectSlot then error("Aura slot unavailable") end
-        assert(not slots[key], "each seal must have a unique native slot")
+      function frame:AddAuraSlot(key, filter, options)
         local button = createFrame("AuraButton", nil, self)
-        slot.initializeFrame(button)
+        function button:SetDurationBar(bar, bind)
+          if rejectBinding then error("binding unavailable") end
+          assert(bar.parent == self and bind.direction == Enum.StatusBarTimerDirection.RemainingTime)
+          self.fill = bar
+        end
+        function button:SetDurationText(text, bind)
+          assert(not inCombat and not rejectAlertBinding, "duration text binding unavailable")
+          assert(text.parent == self)
+          self.alertBinding = bind
+        end
+        function button:AddAuraShownAnimation(pulse) self.pulse = pulse end
+        options.initializeFrame(button)
         button:Hide()
-        slots[key] = {button = button, filter = filter, ids = slot.candidateFilters.includeSpellIDs}
+        slots[key] = {button = button, filter = filter, ids = options.candidateFilters.includeSpellIDs}
       end
     end
     return frame
@@ -685,7 +721,7 @@ local function TestPaladinSealFill()
   UnitHealthMax = function() return 100 end
   UnitGetIncomingHeals = function() return 10 end
 
-  local addon = LoadHUD("PALADIN", false, true)
+  local addon = LoadHUD("PALADIN", true, true)
   Dispatch(addon, "PLAYER_LOGIN")
   for _, expected in ipairs({
     {"righteousness", 21084, 255, 211, 77},
@@ -698,106 +734,168 @@ local function TestPaladinSealFill()
   }) do
     local seal, id, r, g, b = unpack(expected)
     local slot = assert(slots["VigilPaladinSeal_" .. seal])
-    local container = slot.button.parent
-    assert(container.unit == "player" and container.policy == 0 and slot.filter == "HELPFUL" and slot.ids[id])
-    local color = slot.button.regions[1].tint
-    assert(color[1] == r / 255 and color[2] == g / 255 and color[3] == b / 255 and color[4] == 1,
-      "expected the default color for " .. seal)
+    assert(slot.button.parent.unit == "player" and slot.filter == "HELPFUL" and slot.ids[id])
+    local color = slot.button.fill.barColor
+    assert(color[1] == r / 255 and color[2] == g / 255 and color[3] == b / 255 and color[4] == 1)
   end
-  local bar = addon.healthBar
-  local button = slots.VigilPaladinSeal_righteousness.button
-  local commandButton = slots.VigilPaladinSeal_command.button
-  local commandTint = commandButton.regions[1]
-  local furyButton = slots.VigilPaladinSeal_fury.button
-  local tint = assert(button.regions[1])
-  local host = button.parent.parent
-  local gradient
-  for _, child in ipairs(bar.children) do
-    for _, region in ipairs(child.regions) do
-      if region.gradient then gradient = region end
+  local righteous = slots.VigilPaladinSeal_righteousness.button
+  local fury = slots.VigilPaladinSeal_fury.button
+  local live = righteous.parent.parent
+  local track = live.parent
+  local preview
+  local sampleGlow
+  for _, child in ipairs(track.children) do
+    if child.value == 0.5 then preview = child end
+    if #child.regions == 4 then sampleGlow = child end
+  end
+  local alertSlot = assert(slots.VigilPaladinSealAlert)
+  local alertButton = alertSlot.button
+  local alertHost = alertButton.parent.parent
+  for key, slot in pairs(slots) do
+    if key ~= "VigilPaladinSealAlert" then
+      for id in pairs(slot.ids) do assert(alertSlot.ids[id]) end
     end
   end
-  assert(tint.allPoints == bar:GetStatusBarTexture() and tint.texture == bar:GetStatusBarTexture().texture,
-    "the seal artwork should use the live filled area and the configured texture")
-  local function TintVisible()
-    if host.alpha ~= 1 or not bar:IsShown() or not addon.hud:IsShown() then return false end
+  local function GlowVisible(remaining)
+    if alertHost.alpha ~= 1 or not alertButton:IsShown() or not alertButton.alertBinding then return false end
+    local binding = alertButton.alertBinding
+    if remaining == 0 then return binding.binding.expired ~= "" end
+    local text
+    for _, point in ipairs(binding.textFormat.components[1].formatter.points) do
+      if remaining < point.threshold then break end
+      text = point.format
+    end
+    return text ~= ""
+  end
+  local mana = addon.manaBar
+  local function Top(frame) return frame.point[5] end
+  local function Gap(upper, lower)
+    return Top(upper) - upper:GetHeight() - Top(lower)
+  end
+  assert(track:IsShown() and track:GetHeight() == 3 and track.value == 0 and not preview:IsShown())
+  assert(track.rhPanel.bg.tint[4] == addon.db.style.backdropColor[4]
+    and track.rhBarTexture == mana.rhBarTexture)
+  assert(Gap(mana, track) == addon.db.stackGap)
+  assert(not addon.db.paladinSeal.actionGlow and addon.db.paladinSeal.glowThreshold == 2 and alertHost.alpha == 0)
+
+  -- The simulated native slot owns the visible fill, including values Lua cannot query.
+  local function NativeAuraChanged(spellID, remaining)
     for _, slot in pairs(slots) do
-      if slot.button:IsShown() then return true end
+      local active = slot.ids[spellID] == true
+      slot.button:SetShown(active)
+      if slot.button.fill then slot.button.fill:SetValue(active and remaining or 0) end
     end
-    return false
-  end
-  local function NativeAuraChanged(spellID)
-    for _, slot in pairs(slots) do slot.button:SetShown(slot.ids[spellID] == true) end
     Dispatch(addon, "UNIT_AURA", "player")
   end
-  assert(not TintVisible())
-  NativeAuraChanged(25780) -- Righteous Fury
-  assert(not TintVisible(), "an unrelated Paladin buff must not change the health fill")
-  NativeAuraChanged(21084)
-  assert(TintVisible() and button:IsShown() and tint.tint[2] == 211 / 255)
-  assert(not gradient:IsShown(), "the seal tint should appear before combat")
+  NativeAuraChanged(25780, 1)
+  assert(track:IsShown() and not righteous:IsShown() and not fury:IsShown())
+  NativeAuraChanged(21084, 1)
+  assert(live.alpha == 1 and righteous:IsShown() and righteous.fill.value == 1)
+  assert(not GlowVisible(1))
+  addon.db.paladinSeal.actionGlow = true
+  Refresh(addon)
+  assert(GlowVisible(2) and not GlowVisible(2.01) and not GlowVisible(0))
+  NativeAuraChanged(21084, 0.5)
+  assert(righteous.fill.value == 0.5)
+  NativeAuraChanged(21084, 1)
+  assert(righteous.fill.value == 1, "refreshing a seal returns to full duration")
+  assert(not GlowVisible(30), "reapplying a seal above the threshold clears the glow")
   inCombat = true
   Dispatch(addon, "PLAYER_REGEN_DISABLED")
-  NativeAuraChanged(1311649)
-  local healing = assert(VisibleTint(bar, 0.55, 1, 0.65))
-  assert(TintVisible() and furyButton:IsShown() and not button:IsShown() and gradient:IsShown() and auraQueries == 0,
-    "switching seals in combat should show only the new seal's tint")
-  assert(furyButton:GetFrameLevel() < gradient.parent:GetFrameLevel()
-    and gradient.parent == healing.parent and healing.parent:GetFrameLevel() < addon.healthText.parent:GetFrameLevel(),
-    "draw seal tint under the combat gradient, healing prediction, and health text")
-  NativeAuraChanged(nil)
-  assert(not TintVisible() and gradient:IsShown() and bar.barColor[1] == addon.db.colors.health[1],
-    "seal expiry should reveal the normal health color and leave the gradient")
+  NativeAuraChanged(1311649, 1)
+  assert(fury:IsShown() and fury.fill.value == 1 and not righteous:IsShown() and auraQueries == 0)
+  assert(GlowVisible(2))
+  addon.db.paladinSeal.actionGlow = false
+  Refresh(addon)
+  assert(not GlowVisible(2) and live.alpha == 1)
+  addon.db.paladinSeal.actionGlow = true
+  Refresh(addon)
+  assert(GlowVisible(2))
+  addon.ShowOptions("bars")
+  local thresholdRow = assert(FindLabel(VigilOptions, "Glow Threshold (seconds)"))
+  local thresholdInput
+  for _, child in ipairs(thresholdRow.children) do
+    if child.scripts.OnEnterPressed then thresholdInput = child end
+  end
+  assert(thresholdInput)
+  thresholdInput:SetText("0")
+  thresholdInput.scripts.OnEnterPressed(thresholdInput)
+  assert(thresholdInput:GetText() == "2" and GlowVisible(2))
+  thresholdInput:SetText("3.5")
+  thresholdInput.scripts.OnEnterPressed(thresholdInput)
+  assert(not GlowVisible(2) and live.alpha == 1, "combat edits suppress stale artwork while the timer continues")
+  local health = addon.healthBar
+  local gradient
+  for _, region in ipairs(health.regions) do
+    if region.gradient then gradient = region end
+  end
+  assert(gradient and gradient:IsShown() and VisibleTint(health, 0.55, 1, 0.65))
+  assert(health.barColor[1] == addon.db.colors.health[1])
+  NativeAuraChanged(nil, 0)
+  assert(track:IsShown() and not fury:IsShown() and fury.fill.value == 0, "expiry leaves the empty track")
+  assert(not GlowVisible(0))
 
   addon.preview = true
   Refresh(addon)
-  assert(not TintVisible(), "preview must follow live seal absence")
-  NativeAuraChanged(20375)
-  assert(TintVisible(), "preview must show a live seal")
-  addon.preview, inCombat = false, false
-  Dispatch(addon, "PLAYER_REGEN_ENABLED")
-  addon.db.style.barTexture = "blizzard"
+  assert(preview:IsShown() and preview.value == 0.5 and preview.barColor[2] == 211 / 255 and live.alpha == 0)
+  assert(sampleGlow:IsShown() and alertHost.alpha == 0)
+  NativeAuraChanged(1311649, 0.25)
+  addon.preview = false
   Refresh(addon)
-  assert(tint.texture == bar:GetStatusBarTexture().texture, "refresh should use the new bar texture")
-  assert(addon.HUDProfiles.Switch("Custom seal"))
-  addon.ShowOptions("bars")
-  local toggle = assert(FindLabel(VigilOptions, "Active Seal Fill"))
-  local color = assert(FindLabel(assert(FindLabel(VigilOptions, "Seal of Command")), "Choose"))
-  ColorPickerFrame = {
-    SetupColorPickerAndShow = function(_, info) info.swatchFunc() end,
-    GetColorRGB = function() return 0.2, 0.4, 0.8 end,
-    GetColorAlpha = function() return 1 end,
-  }
-  color.scripts.OnClick(color)
-  ColorPickerFrame = nil
-  assert(TintVisible() and commandTint.tint[1] == 0.2 and tint.tint[1] == 1,
-    "changing one seal color must leave the other seals alone")
-  inCombat = true
-  toggle:SetChecked(false)
-  toggle.scripts.OnClick(toggle)
-  assert(not TintVisible() and not color:IsEnabled(), "the setting should hide the tint even during combat")
+  assert(not preview:IsShown() and live.alpha == 1 and fury:IsShown() and fury.fill.value == 0.25)
+  assert(not sampleGlow:IsShown())
   inCombat = false
   Dispatch(addon, "PLAYER_REGEN_ENABLED")
-  assert(addon.HUDProfiles.Switch("Default"))
-  assert(TintVisible() and commandTint.tint[1] == 192 / 255)
+  assert(GlowVisible(3.5) and not GlowVisible(3.51))
+  NativeAuraChanged(25780, 1)
+  assert(not GlowVisible(1), "unrelated buffs do not trigger the glow")
+
+  addon.ShowOptions("bars")
+  local orderRow = assert(FindLabel(VigilOptions, "Seal Timer"))
+  local up = assert(FindLabel(orderRow, "Up"))
+  up.scripts.OnClick(up)
+  assert(Gap(track, mana) == addon.db.stackGap)
+  assert(FindLabel(VigilOptions, "Seal Timer Height"))
+  assert(FindLabel(VigilOptions, "Seal Timer Action Glow"))
+  assert(FindLabel(VigilOptions, "Glow Threshold (seconds)"))
+  addon.db.paladinSeal.height = 5
+  addon.db.paladinSeal.colors.righteousness = {0.2, 0.4, 0.8, 1}
+  addon.db.style.barTexture = "blizzard"
+  Refresh(addon)
+  assert(track:GetHeight() == 5 and mana:GetHeight() == 20)
+  assert(righteous.fill:GetStatusBarTexture().texture == track.rhBarTexture and righteous.fill.barColor[1] == 0.2)
+  assert(preview.barColor[1] == 0.2 and fury.fill.barColor[1] == 239 / 255)
   addon.db.health.enabled = false
   Refresh(addon)
-  assert(not TintVisible() and host.alpha == 0)
-  addon.db.health.enabled = true
-  addon.db.enabled = false
+  assert(track:IsShown(), "the seal timer is independent of health-bar visibility")
+  addon.db.paladinSeal.enabled = false
   Refresh(addon)
-  assert(not TintVisible() and host.alpha == 0)
+  assert(not track:IsShown() and live.alpha == 0 and not preview:IsShown())
 
-  rejectSlot = true
-  addon = LoadHUD("PALADIN")
+  rejectAlertBinding, slots = true, {}
+  addon = LoadHUD("PALADIN", true)
   Dispatch(addon, "PLAYER_LOGIN")
-  assert(addon.healthBar.barColor[1] == addon.db.colors.health[1], "failed native setup must leave the health fill usable")
+  addon.db.paladinSeal.actionGlow = true
+  Refresh(addon)
+  righteous = slots.VigilPaladinSeal_righteousness.button
+  assert(righteous.fill and righteous.parent.parent.alpha == 1
+    and slots.VigilPaladinSealAlert.button.parent.parent.alpha == 0,
+    "a refused glow binding must not disable the timer")
+
+  rejectBinding, slots = true, {}
+  addon = LoadHUD("PALADIN", true)
+  Dispatch(addon, "PLAYER_LOGIN")
+  righteous = slots.VigilPaladinSeal_righteousness.button
+  track = righteous.parent.parent.parent
+  assert(track:IsShown() and track.value == 0 and not righteous.fill, "refused binding leaves an empty track")
   CreateFrame, CustomAuraContainerAuraProcessingPolicy, C_UnitAuras = createFrame, nil, nil
+  C_StringUtil, C_CurveUtil, C_DurationUtil, CreateColor = nil, nil, nil, nil
+  Enum.StatusBarTimerDirection, Enum.DurationTextBindingProperty, Enum.LuaCurveType = nil, nil, nil
   UnitAffectingCombat, UnitGetIncomingHeals = nil, nil
+  print("PASS: Paladin Seal Timer draws a reorderable track, native countdowns, and threshold glow")
 end
 
-TestPaladinSealFill()
-print("PASS: Paladin seal fill follows native player buffs, HUD settings, and paint order")
+TestPaladinSealTimer()
 
 local function FindAtlas(frame, atlas)
   for _, region in ipairs(frame.regions) do

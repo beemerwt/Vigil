@@ -27,7 +27,7 @@ local function DrawHealing(bar, overlay, current, amount, maximum, color)
   overlay:Show()
 end
 
-local function AttachNativeHealing(bar, effects)
+local function AttachNativeHealing(bar)
   local absorbMode = Enum and Enum.UnitHealAbsorbMode and Enum.UnitHealAbsorbMode.ReducedByIncomingHeals
   local clampMode = Enum and Enum.UnitIncomingHealClampMode and Enum.UnitIncomingHealClampMode.MissingHealth
   if not (CreateUnitHealPredictionCalculator and UnitGetDetailedHealPrediction and absorbMode and clampMode) then return end
@@ -40,7 +40,7 @@ local function AttachNativeHealing(bar, effects)
   local clip = CreateFrame("Frame", nil, bar)
   clip:SetPoint("CENTER", bar, "CENTER")
   clip:SetClipsChildren(true)
-  clip:SetFrameLevel(effects:GetFrameLevel() + 1)
+  clip:SetFrameLevel(bar:GetFrameLevel() + 1)
   local prediction = CreateFrame("StatusBar", nil, clip)
   prediction:SetStatusBarTexture(WHITE)
   prediction:Hide()
@@ -74,12 +74,11 @@ local function AttachNativeHealing(bar, effects)
   return prediction, Draw
 end
 
-function Predictions.AttachHealth(bar, effects)
-  effects = effects or bar
-  local overlay = effects:CreateTexture(nil, "OVERLAY", nil, 4)
+function Predictions.AttachHealth(bar)
+  local overlay = bar:CreateTexture(nil, "OVERLAY", nil, 4)
   overlay:SetTexture(WHITE)
   overlay:Hide()
-  local native, DrawNative = RH.Safe(AttachNativeHealing, bar, effects)
+  local native, DrawNative = RH.Safe(AttachNativeHealing, bar)
 
   local function Update()
     overlay:Hide()
