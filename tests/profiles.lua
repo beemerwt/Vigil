@@ -202,24 +202,50 @@ assert(not oldPaladin.visibleProfile.paladinSeal.enabled and oldPaladin.visibleP
   and oldPaladin.visibleProfile.paladinSeal.colors.righteousness[2] == 211 / 255,
   "old Paladin profiles must keep the toggle and receive the new per-seal defaults")
 
+local orderedPaladin = Start("PALADIN", {PALADIN = {profiles = {
+  Default = {barOrder = {"mana", "utility", "essential", "health"},
+    paladinSeal = {enabled = false, colors = {command = {0.1, 0.2, 0.3, 1}}}},
+  Reordered = {barOrder = {"seal", "health", "mana", "essential", "utility"}},
+}}})
+assert(table.concat(orderedPaladin.visibleProfile.barOrder, ",") == "mana,seal,utility,essential,health")
+assert(not orderedPaladin.visibleProfile.paladinSeal.enabled and orderedPaladin.visibleProfile.paladinSeal.height == 3
+  and orderedPaladin.visibleProfile.paladinSeal.colors.command[3] == 0.3)
+orderedPaladin.controls["Active profile"].submit("Reordered")
+assert(orderedPaladin.visibleProfile.barOrder[1] == "seal", "an existing seal timer position must stay in place")
+
+local legacyFallback = Start("PALADIN", {PALADIN = {active = "Custom", profiles = {
+  Default = {barOrder = {"health", "mana", "essential", "utility"}},
+  Custom = {},
+}}})
+legacyFallback.controls["Delete active profile"].submit()
+assert(legacyFallback.visibleProfile.paladinSeal.height == 3
+  and table.concat(legacyFallback.visibleProfile.barOrder, ",") == "health,mana,seal,essential,utility",
+  "deleting a custom profile must prepare the legacy Default before refreshing")
+
 local paladin = Start("PALADIN")
 paladin.controls["Active profile"].submit("Holy")
 paladin.visibleProfile.paladinAura.enabled = false
 paladin.visibleProfile.paladinSeal.enabled = false
+paladin.visibleProfile.paladinSeal.height = 7
+paladin.visibleProfile.paladinSeal.actionGlow = true
+paladin.visibleProfile.paladinSeal.glowThreshold = 2.75
 paladin.visibleProfile.paladinSeal.colors.command = {0.2, 0.4, 0.8, 1}
 paladin.visibleProfile.mana.height = 27
 paladin.controls["Active profile"].submit("Default")
 assert(paladin.visibleProfile.paladinAura.enabled, "the aura toggle should be scoped to the active profile")
 assert(paladin.visibleProfile.paladinSeal.enabled and paladin.visibleProfile.paladinSeal.colors.command[1] == 192 / 255,
   "the seal fill toggle and color should be scoped to the active profile")
+assert(not paladin.visibleProfile.paladinSeal.actionGlow and paladin.visibleProfile.paladinSeal.glowThreshold == 2)
 paladin.controls["Active profile"].submit("Holy")
 local paladinCode = paladin.controls["Export / import code"]
 assert(paladinCode.value:find("VIG1:PALADIN:", 1, true) == 1)
 paladinCode.submit(paladinCode.value)
 assert(not paladin.visibleProfile.paladinAura.enabled and paladin.visibleProfile.mana.height == 27,
   "Paladin profile round-trip must retain mana and aura settings")
-assert(not paladin.visibleProfile.paladinSeal.enabled and paladin.visibleProfile.paladinSeal.colors.command[3] == 0.8,
-  "Paladin profile round-trip must retain the seal fill toggle and color")
+assert(not paladin.visibleProfile.paladinSeal.enabled and paladin.visibleProfile.paladinSeal.height == 7
+  and paladin.visibleProfile.paladinSeal.colors.command[3] == 0.8,
+  "Paladin profile round-trip must retain the seal timer toggle, height, and color")
+assert(paladin.visibleProfile.paladinSeal.actionGlow and paladin.visibleProfile.paladinSeal.glowThreshold == 2.75)
 print("PASS: deleting an active HUD profile falls back to Default across all classes")
 print("PASS: HUD profile operations, Vigil exports and legacy imports")
 print("PASS: invalid HUD profile imports leave saved profiles and active state intact")

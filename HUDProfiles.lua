@@ -47,8 +47,10 @@ local function SavedOrCopy(name, source)
 end
 
 local function Prepare(profile)
+  -- A saved Paladin order needs its new bars inserted before defaults fill array positions.
+  if RH.isPaladin then RH.NormalizeBarOrder(profile) end
   RH.Fill(profile, RH.defaults)
-  RH.NormalizeBarOrder(profile)
+  if not RH.isPaladin then RH.NormalizeBarOrder(profile) end
 end
 
 function Profiles.LoadActive()
@@ -75,7 +77,9 @@ end
 function Profiles.Delete()
   local active = RH.store.active
   if active == "Default" then return false end
-  Activate("Default", SavedOrCopy("Default", RH.defaults))
+  local profile = SavedOrCopy("Default", RH.defaults)
+  Prepare(profile)
+  Activate("Default", profile)
   RH.store.profiles[active] = nil
   RH.Refresh()
   return true

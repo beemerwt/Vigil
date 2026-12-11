@@ -43,7 +43,7 @@ local function Bar(parent, colorKind)
   return frame
 end
 
-local hud, mana, health
+local hud, mana, health, seal
 local manaText, healthText, healthPercentText
 local UpdateManaPrediction
 local combatGradient
@@ -78,14 +78,7 @@ local function Build()
   RH.manaBar = mana
   RH.manaText = manaText
   health = Bar(hud, "health")
-  local healthEffects = health
-  if RH.isPaladin then
-    -- The seal tint sits between the health fill and these effects.
-    healthEffects = CreateFrame("Frame", nil, health)
-    healthEffects:SetAllPoints(health)
-    healthEffects:SetFrameLevel(health:GetFrameLevel() + 4)
-  end
-  combatGradient = healthEffects:CreateTexture(nil, "OVERLAY", nil, 3)
+  combatGradient = health:CreateTexture(nil, "OVERLAY", nil, 3)
   combatGradient:SetTexture(WHITE)
   combatGradient:SetAllPoints(health)
   combatGradient:Hide()
@@ -103,9 +96,12 @@ local function Build()
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
 
-  RH.HUDPredictions.AttachHealth(health, healthEffects)
+  RH.HUDPredictions.AttachHealth(health)
   UpdateManaPrediction = RH.HUDPredictions.AttachMana({mana = mana})
   RH.HUDGCD.Attach(mana, manaOverlay)
+  if RH.isPaladin then
+    seal = RH.PaladinSealTimer.Create(hud)
+  end
 end
 
 function RH.UpdateResources()
@@ -144,14 +140,16 @@ local function PositionStack(updateCastbar)
   local db = RH.db
   local frames = {
     essential = RH.cooldownRows and RH.cooldownRows.essential,
-    health = health, mana = mana,
+    health = health, mana = mana, seal = seal,
     utility = RH.cooldownRows and RH.cooldownRows.utility,
   }
   local heights = {
     health = db.health.height, mana = db.mana.height,
+    seal = RH.isPaladin and db.paladinSeal.height or 0,
   }
   local visible = {
     health = db.health.enabled, mana = db.mana.enabled,
+    seal = RH.isPaladin and db.paladinSeal.enabled or false,
   }
   for _, key in ipairs({"essential", "utility"}) do
     local frame = frames[key]
@@ -286,6 +284,7 @@ local function Layout()
     RH.Style.Text(healthText, db.health.fontSize)
     RH.Style.Text(healthPercentText, db.health.fontSize)
   end
+  if RH.isPaladin then RH.PaladinSealTimer.Layout() end
   PositionStack(true)
   RH.layoutRunning = false
   RH.UpdateResources()

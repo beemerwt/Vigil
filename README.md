@@ -48,7 +48,9 @@ Battle, Defensive, and Berserker Stance each have an Essential row. The HUD swit
 
 The Paladin HUD includes mana, health, a global cooldown border on the mana bar, a castbar, and editable Essential and Utility cooldown rows. The icon to the left of the HUD shows your selected Paladin aura and disappears when you clear your selection. Use **Active Aura Icon** on the Bars page to hide it. Preview HUD shows Devotion Aura while the setting is enabled. Paladin HUD profiles use `VIG1:PALADIN:` codes.
 
-**Active Seal Fill** tints the filled portion of the health bar with the active seal's color, including before combat. Use the individual seal color pickers on the Bars page to customize the active profile. The combat gradient can appear over the tint. Preview HUD uses your live seal state.
+**Seal Timer** is a thin bar directly under Mana by default. Applying or refreshing a seal fills the bar in that seal's color, then the fill drains from right to left until the seal expires. The empty track stays visible between seals. Use the Bars page to move or hide the timer, change its height, or customize each seal's color. Preview HUD shows a half-full Seal of Righteousness timer.
+
+Enable **Seal Timer Action Glow** to pulse a gold outline around the timer as your seal runs out. **Glow Threshold (seconds)** defaults to 2 and accepts decimals. Preview HUD shows the outline whenever the glow setting is enabled.
 
 ## License and credit
 
