@@ -73,8 +73,10 @@ local function Dependency(path)
   local required = {}
   local parents = {cast = true, health = true, energy = true, mana = true, primary = true,
     secondary = true, combo = true, swing = true, gcd = true, poison = true,
-    hints = true, sounds = true, shift = true, omen = true}
-  if parents[root] and child ~= "enabled" then required[#required + 1] = root .. ".enabled" end
+    hints = true, sounds = true, shift = true, omen = true, paladinSeal = true}
+  if parents[root] and child ~= "enabled" and not (root == "mana" and RH.isDruid) then
+    required[#required + 1] = root .. ".enabled"
+  end
   if root == "style" and (child == "iconBorderSize" or child == "iconBorderColor") then
     required[#required + 1] = "style.ownIconBorder"
   end
@@ -83,6 +85,9 @@ local function Dependency(path)
   end
   if root == "health" and child == "predictionColor" then required[#required + 1] = "health.prediction" end
   if root == "mana" and child == "predictionColor" then required[#required + 1] = "mana.prediction" end
+  if root == "paladinSeal" and child == "glowThreshold" then
+    required[#required + 1] = "paladinSeal.actionGlow"
+  end
   if root == "cast" and (child == "iconSize" or child == "iconZoom" or child == "iconGap") then
     required[#required + 1] = "cast.icon"
   end
@@ -377,7 +382,7 @@ function UI.Action(label, buttonText, callback)
   return button
 end
 
-function UI.TextInput(label, value, onSave)
+function UI.TextInput(label, value, onSave, path)
   local frame = UI.Row(53)
   frame.kind = currentPage == "profiles" and "action" or "setting"
   frame.searchText = (label .. " " .. (labels and labels[currentPage] or "") .. " " .. (section or "")):lower()
@@ -394,10 +399,23 @@ function UI.TextInput(label, value, onSave)
   edit:SetText(value or "")
   edit:SetScript("OnEnterPressed", function(self) onSave(self:GetText()) self:ClearFocus() end)
   edit:SetScript("OnEscapePressed", function(self) MarkChildEscape() self:ClearFocus() end)
-  if currentPage == "sounds" then
+  if path then
+    Register(frame, label, path, edit)
+  elseif currentPage == "sounds" then
     controls[#controls + 1] = {frame = frame, parents = {"sounds.enabled"}, inputs = {edit}}
   end
   return edit
+end
+
+function UI.IndicatorOptions()
+  UI.Checkbox(UI.Row(), "PvP flag icon", RH.globalSettings.pvpIndicator, function(checked)
+    RH.globalSettings.pvpIndicator = checked
+    RH.Refresh()
+  end)
+  UI.Checkbox(UI.Row(), "Combat icon", RH.globalSettings.combatIcon, function(checked)
+    RH.globalSettings.combatIcon = checked
+    RH.Refresh()
+  end)
 end
 
 function UI.AccountAccent()

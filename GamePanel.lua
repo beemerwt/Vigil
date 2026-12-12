@@ -14,7 +14,7 @@ local function RegisterGamePanel()
   description:SetWidth(500)
   description:SetJustifyH("LEFT")
   description:SetWordWrap(true)
-  description:SetText("Class HUD for Mage, Rogue, and Druid. Open Vigil to configure it.")
+  description:SetText("Class HUD for Mage, Rogue, Druid, Warrior, and Paladin. Open Vigil to configure it.")
 
   local button = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   button:SetSize(200, 28)

@@ -149,6 +149,7 @@ function Style.ApplyBar(frame)
   end
   local inset = Style.ApplyPanel(frame, false)
   Inset(frame:GetStatusBarTexture(), frame, inset)
+  return inset
 end
 
 function Style.CreateIcon(frame, texture)

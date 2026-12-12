@@ -34,10 +34,12 @@ Choose the lightest workflow consistent with the risk and complexity of the chan
 | `to-tickets` | Decomposition | Linked, scoped work items in the configured tracker |
 | `tdd` | Implementation | Tested implementation within approved scope |
 | `implement`, `implement-spec` | Implementation | Skill-required implementation, checks, review and applicable local commits |
+| `awaiting-verification` (if installed) | Suspension and checkpoint publication | Saved handoff and checkpoint branch; manual verification remains pending |
 | `code-review` | Review | Findings and evidence, no automatic remediation |
 | Native `/review` | Independent review | Findings |
 | `defer-finding` (if installed) | Follow-up tracking | Recorded issue or local record |
 | `retro` | Retrospective | Lessons and proposed process improvements |
+| `commit-and-push` (if installed) | Finalization | Verified contribution committed and pushed; no automatic PR |
 | `pr` | PR preparation | PR description; publication only if authorized |
 
 These are local workflow boundaries, not claims about the default behavior of third-party skills. Implementation skills may perform their built-in testing, review and committing steps without extra approval for each step. Do not repeat those steps unnecessarily. Do not automatically invoke an additional user-invoked workflow skill unless authorized; recommend it instead.
@@ -94,6 +96,22 @@ Use existing abstractions and dependencies. Obtain approval for material scope c
 
 Run applicable build, test, formatting and lint checks. Where feasible, establish the baseline before changing code and demonstrate that regression tests fail on the baseline for the intended reason. Record commands, outcomes and relevant manual verification steps. Distinguish passed, failed, not run and awaiting-user checks. Do not claim manual or live verification without evidence or user confirmation. If required checks cannot be performed, disclose the limitation before finalization.
 
+### Deferring manual verification
+
+When the user explicitly elects to postpone manual or live verification, use `awaiting-verification` if installed and invoked. This is a suspension phase, not finalization. Invocation authorizes logical checkpoint commits and a normal push to the intended authorized development branch unless the user requests local-only preservation. Repository policies and execution restrictions still apply. Pending manual verification is deferred, not waived; no PR or merge is authorized.
+
+Set the primary work record to `awaiting-verification` and create or update `verification.md`, even for a small change. Preserve the approved plan and diagnosis, implementation summary, automated check results, review findings and status, unresolved assumptions, and remaining manual scenarios. For each scenario record an identifier, prerequisites, reproduction steps, expected observable results, and relevant environment or client version where known. Record the base branch and SHA, implementation branch, exact checkpoint SHA, remote and actual push outcome. Identify the next phase and provide a copyable resumption prompt.
+
+Run applicable automated checks before checkpoint publication; do not push if implementation is incomplete, automated checks fail, a required non-manual check is unresolved, or repository policy prohibits publication. Pending review or unresolved review findings may be preserved in an explicitly unready checkpoint where policy permits, but still block finalization. Preserve existing logical commits and unrelated working-tree changes. Use a dedicated non-default, non-protected development branch, verify the destination (the user's fork for external repositories), and never force-push or bypass hooks. If publication fails, report local-only preservation and its limitations. Do not automatically fix outstanding findings.
+
+A pushed branch preserves code and tests, not ignored scratch records. Before recommending session archival, identify the current worktree and preserve the complete handoff in the main checkout's ignored scratch directory or another authorized persistent local location when needed. Verify the copy, do not overwrite conflicting records, and do not publish private records without authorization. Report the actual saved path and whether it survives removal of the current worktree. If no safe destination is available, warn the user not to remove the worktree until the records are backed up. Session archival is not itself authorization to delete a worktree.
+
+### Resuming suspended work
+
+When the user references a suspended work ID, issue, title or path, locate the existing records (including any persistent handoff location), read the plan, verification and review history, and identify the recorded branch and checkpoint revision. Check whether the branch or relevant code has changed. Present the remaining manual checklist and instructions for testing the intended revision. Do not automatically implement changes or switch a dirty worktree.
+
+When the user reports manual verification results, record them per scenario with the tested revision and relevant environment when known. Confirm the revision actually used in the live application; merely checking out the recorded commit does not establish that it was loaded or tested. If the revision or scenarios tested are unclear, request clarification. Keep unperformed checks pending, document failures, and invalidate or repeat affected verification if relevant implementation changes. After all required verification passes, move to outstanding review/remediation or finalization as appropriate. Do not repeat completed phases unnecessarily or mark work completed before its actual outcome.
+
 ## Review and follow-up
 
 Review the entire relevant diff against the intended base, not just the last commit. For `code-review`, load the work record and applicable standards, requirements and plan. Record findings with evidence, affected paths, severity if established, and whether the issue predates the contribution. A fresh session running native `/review` is useful for significant or risky changes, but not mandatory for every small change. If native review cannot update records, capture its findings afterward in a normal session.
@@ -108,7 +126,7 @@ Use `retro` after difficult or significant work, preferably after review and rem
 
 ## Publication and definition of done
 
-Before declaring work ready, ensure the approved requirements are satisfied, applicable checks have been run or limitations disclosed, blocking findings resolved, deferred findings recorded, and the diff and commit history contain no unrelated work. Update relevant shared documentation and the local work record.
+Before declaring work ready, ensure the approved requirements are satisfied, required verification is complete (or explicitly waived by the user where repository policy permits), other applicable checks have been run or limitations disclosed, blocking findings resolved, deferred findings recorded, and the diff and commit history contain no unrelated work. Deferring verification for a checkpoint is not a waiver and does not establish readiness. Update relevant shared documentation and the local work record.
 
 Push only on explicit authorization; verify the remote and target branch first. Prepare PR descriptions using the repository template and configured workflow, referencing related issues and actual verification evidence. Do not create or merge a PR, force-push, or rewrite published history without explicit authorization. Record the actual publication outcome and references; do not equate local readiness with merging or acceptance.
 
@@ -122,3 +140,24 @@ At every standalone phase boundary, provide a concise report:
 - Recommended next action or skill, and whether approval is needed.
 
 Stop at the authorized phase boundary. When the user authorizes multiple phases together, report important transitions and continue within that scope. For trivial changes, keep reports and records short; rigor should scale with risk, not the number of files generated.
+
+## Finalization and Publication
+
+When the user invokes commit-and-push, this constitutes explicit
+authorization to create logical commits and push the completed
+contribution to its intended remote branch.
+
+Follow the commit-and-push skill when available.
+
+Preserve existing logical commits and exclude unrelated changes
+and local work records.
+
+Do not proceed if required verification is incomplete or blocking
+review findings remain unresolved. Use the separate `awaiting-verification`
+suspension phase for an unready checkpoint; do not weaken normal
+`commit-and-push` readiness requirements.
+
+Publication does not authorize opening or merging a pull request.
+
+After a successful push, update the corresponding work record
+and recommend the pr skill when appropriate.

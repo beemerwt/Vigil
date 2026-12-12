@@ -1,80 +1,10 @@
 local _, RH = ...
-if not RH.isMage then return end
+if not (RH.isMage or RH.isPaladin) then return end
 
 local UI = RH.OptionsUI
 local Header, Note, Row, Button = UI.Header, UI.Note, UI.Row, UI.Button
 local Toggle, Number, Choice = UI.Toggle, UI.Number, UI.Choice
 local ColorSetting, Action, TextInput, NewLabel = UI.ColorSetting, UI.Action, UI.TextInput, UI.NewLabel
-
-local function Hex(text)
-  return tostring(text):gsub(".", function(char) return string.format("%02X", char:byte()) end)
-end
-local function Unhex(text)
-  if #text % 2 ~= 0 or text:find("[^0-9A-F]") then return nil end
-  return text:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
-end
-
-local function ExportProfile()
-  local entries = {}
-  local function Visit(value, path)
-    if type(value) == "table" then
-      for key, child in pairs(value) do Visit(child, path == "" and tostring(key) or path .. "." .. tostring(key)) end
-    else
-      local kind = type(value) == "boolean" and "b" or type(value) == "number" and "n" or "s"
-      entries[#entries + 1] = Hex(path) .. ":" .. kind .. ":" .. Hex(tostring(value))
-    end
-  end
-  Visit(RH.db, "")
-  table.sort(entries)
-  return "VIG1:MAGE:" .. table.concat(entries, ";")
-end
-RH.ExportProfile = ExportProfile
-
-local function ImportProfile(code)
-  if type(code) == "string" and code:sub(1, 6) == "MHUD1:" then
-    code = "VIG1:MAGE:" .. code:sub(7)
-  end
-  if type(code) ~= "string" or #code > 100000 or code:sub(1, 10) ~= "VIG1:MAGE:" then return false end
-  local data = RH.Copy(RH.defaults)
-  for entry in code:sub(11):gmatch("[^;]+") do
-    local rawPath, kind, rawValue = entry:match("^([0-9A-F]+):([bns]):([0-9A-F]*)$")
-    local path, stringValue = rawPath and Unhex(rawPath), rawValue and Unhex(rawValue)
-    if not path or not stringValue or not path:match("^[%w_.]+$") then return false end
-    local value
-    if kind == "b" then value = stringValue == "true"
-    elseif kind == "n" then value = tonumber(stringValue)
-    else value = stringValue end
-    if value == nil then return false end
-    local target, pieces = data, {}
-    for part in path:gmatch("[^.]+") do pieces[#pieces + 1] = tonumber(part) or part end
-    if RH.defaults[pieces[1]] == nil then return false end
-    do
-      for i = 1, #pieces - 1 do
-        if type(target[pieces[i]]) ~= "table" then target[pieces[i]] = {} end
-        target = target[pieces[i]]
-      end
-      target[pieces[#pieces]] = value
-    end
-  end
-  if data.health and data.health.height == 8 then data.health.height = 18 end
-  if data.style and data.style.fontOutline == "OUTLINE" then data.style.fontOutline = "" end
-  RH.Fill(data, RH.defaults)
-  RH.NormalizeBarOrder(data)
-  local baseName = "Imported " .. date("%Y%m%d-%H%M%S")
-  local newName = baseName
-  local suffix = 2
-  while RH.store.profiles[newName] do
-    newName = baseName .. " " .. suffix
-    suffix = suffix + 1
-  end
-  RH.store.profiles[newName] = data
-  RH.store.active = newName
-  RH.db = data
-  RH.db.profile = newName
-  RH.Refresh()
-  return true
-end
-RH.ImportProfile = ImportProfile
 
 local function OrderBar(key, step)
   local order = RH.db.barOrder
@@ -92,7 +22,7 @@ end
 
 local pages = {}
 pages.welcome = function()
-  Header("MAGEHUD")
+  Header(RH.isPaladin and "PALADIN" or "MAGEHUD")
   Note("Mana, optional health, cooldown rows, and a separate castbar in one movable HUD.")
   Note("The game's cooldown categories provide the default spell list. Use Vigil's Cooldown Manager to add copies and choose what each entry tracks.")
   Action("Move the HUD", RH.db.locked and "Unlock" or "Lock", function() RH.db.locked = not RH.db.locked RH.Refresh() RH.ShowOptions("welcome") end)
@@ -150,7 +80,7 @@ pages.bars = function()
   Note("Top to bottom. Disabled bars keep their place in this list and take no HUD space.")
   local names = {
     essential = "Essential cooldowns", health = "Health",
-    mana = "Mana", utility = "Utility cooldowns",
+    mana = "Mana", seal = "Seal Timer", utility = "Utility cooldowns",
   }
   for index, key in ipairs(RH.db.barOrder) do
     local frame = Row()
@@ -184,18 +114,42 @@ pages.bars = function()
   Number("Health text size", "health.fontSize", 6, 40, 1)
   Toggle("Predict incoming healing", "health.prediction")
   ColorSetting("Healing prediction color", "health.predictionColor")
-  Header("HEALTH INDICATORS")
+  Header("INDICATORS")
   Toggle("Combat gradient", "health.combatIndicator")
   ColorSetting("Combat gradient bottom", "health.combatBottom")
   ColorSetting("Combat gradient top", "health.combatTop")
-  Toggle("PvP flag icon", "health.pvpIndicator")
+  UI.IndicatorOptions()
   Header("GLOBAL COOLDOWN")
   Toggle("GCD border trail", "gcd.enabled")
   ColorSetting("GCD border color", "gcd.color")
-  Header("CLEARCASTING")
-  Toggle("Clearcasting alert", "omen.enabled")
-  Header("MISSILE BARRAGE")
-  Toggle("Missile Barrage alert", "missileBarrage.enabled")
+  if RH.isMage then
+    Header("CLEARCASTING")
+    Toggle("Clearcasting alert", "omen.enabled")
+    Header("MISSILE BARRAGE")
+    Toggle("Missile Barrage alert", "missileBarrage.enabled")
+  else
+    Header("PALADIN AURA")
+    Toggle("Active Aura Icon", "paladinAura.enabled")
+    Header("PALADIN SEAL")
+    Toggle("Seal Timer", "paladinSeal.enabled")
+    Number("Seal Timer Height", "paladinSeal.height", 1, 20, 1)
+    Toggle("Seal Timer Action Glow", "paladinSeal.actionGlow")
+    local threshold = RH.PaladinSealTimer
+    local input
+    input = TextInput("Glow Threshold (seconds)", tostring(threshold.GlowThreshold()), function(value)
+      local seconds = tonumber(value)
+      if threshold.ValidGlowThreshold(seconds) then
+        RH.db.paladinSeal.glowThreshold = seconds
+        RH.Refresh()
+      else
+        RH.Message("Enter a positive number of seconds.")
+      end
+      input:SetText(tostring(threshold.GlowThreshold()))
+    end, "paladinSeal.glowThreshold")
+    for _, seal in ipairs(RH.PaladinSeals) do
+      ColorSetting(seal.label, "paladinSeal.colors." .. seal.key)
+    end
+  end
 end
 
 pages.cast = function()
@@ -265,41 +219,27 @@ end
 
 pages.profiles = function()
   Header("PROFILES")
-  Note("Profiles are independent of ForeverCatLitter. Changes save to the active profile immediately.")
+  if RH.isMage then
+    Note("Profiles are independent of ForeverCatLitter. Changes save to the active profile immediately.")
+  else
+    Note("Changes save to the active Paladin profile immediately.")
+  end
   local names = {}
   for name in pairs(RH.store.profiles) do names[#names + 1] = name end
   table.sort(names)
   Note("Available: " .. table.concat(names, ", "))
   TextInput("Active profile", RH.store.active or "Default", function(name)
-    if name == "" then return end
-    if not RH.store.profiles[name] then RH.store.profiles[name] = RH.Copy(RH.db) end
-    RH.store.active = name
-    RH.db = RH.store.profiles[name]
-    RH.Fill(RH.db, RH.defaults)
-    RH.NormalizeBarOrder(RH.db)
-    RH.db.profile = name
-    RH.Refresh()
-    RH.ShowOptions("profiles")
+    if RH.HUDProfiles.Switch(name) then RH.ShowOptions("profiles") end
   end)
   Action("Reset active profile", "Reset", function()
-    RH.store.profiles[RH.store.active] = RH.Copy(RH.defaults)
-    RH.db = RH.store.profiles[RH.store.active]
-    RH.db.profile = RH.store.active
-    RH.Refresh()
+    RH.HUDProfiles.Reset()
     RH.ShowOptions("profiles")
   end)
   Action("Delete active profile", "Delete", function()
-    local active = RH.store.active
-    if active == "Default" then return end
-    RH.store.profiles[active] = nil
-    RH.store.active = "Default"
-    RH.store.profiles.Default = RH.store.profiles.Default or RH.Copy(RH.defaults)
-    RH.db = RH.store.profiles.Default
-    RH.Refresh()
-    RH.ShowOptions("profiles")
+    if RH.HUDProfiles.Delete() then RH.ShowOptions("profiles") end
   end)
-  local code = TextInput("Export / import code", ExportProfile(), function(value)
-    if ImportProfile(value) then RH.Message("Profile imported") RH.ShowOptions("profiles")
+  local code = TextInput("Export / import code", RH.ExportProfile(), function(value)
+    if RH.ImportProfile(value) then RH.Message("Profile imported") RH.ShowOptions("profiles")
     else RH.Message("Invalid profile code") end
   end)
   code:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)

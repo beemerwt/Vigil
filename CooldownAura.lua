@@ -524,9 +524,8 @@ local function NativeTimerTextAvailable()
     and C_DurationUtil and C_DurationUtil.CreateDurationTextBinding
 end
 
-local function NativeTimerTextOptions(entry, alertText, idleText, expiredText)
+local function NativeTimerTextOptions(seconds, alertText, idleText, expiredText)
   local property = Enum.DurationTextBindingProperty.RemainingDuration
-  local seconds = RH.CDM.TimerAlertSeconds(entry)
   local points = {{threshold = 0, format = alertText}}
   -- The formatter switches at its breakpoint. Put the empty range just past the threshold.
   local after = seconds * (1 + 2 ^ -23)
@@ -546,6 +545,8 @@ local function NativeTimerTextOptions(entry, alertText, idleText, expiredText)
     textColor = {curve = invisible, property = property},
   }
 end
+RH.CDM.NativeTimerTextAvailable = NativeTimerTextAvailable
+RH.CDM.NativeTimerTextOptions = NativeTimerTextOptions
 
 local function BindNativeTimerAlert(button, size, entry)
   local glow = entry.timerAlertEffect == "actionGlow"
@@ -581,7 +582,7 @@ local function BindNativeTimerAlert(button, size, entry)
   clip:SetPoint("RIGHT", text, "RIGHT")
   clip:SetPoint("TOP", button, "TOP", 0, margin)
   clip:SetPoint("BOTTOM", button, "BOTTOM", 0, -margin)
-  button:SetDurationText(text, NativeTimerTextOptions(entry, fill, ""))
+  button:SetDurationText(text, NativeTimerTextOptions(RH.CDM.TimerAlertSeconds(entry), fill, ""))
   if animation then
     button:AddAuraShownAnimation(animation)
     animation:Play()
@@ -832,7 +833,8 @@ local function AddShowThreshold(span, parent, entry, ids, start, opposite, direc
           text:SetScale(scale)
           text:SetPoint(start, button, start)
           -- The expired text keeps the slot open until the native group removes the aura.
-          local ok = pcall(button.SetDurationText, button, text, NativeTimerTextOptions(entry, "WW", "W", "WW"))
+          local ok = pcall(button.SetDurationText, button, text,
+            NativeTimerTextOptions(RH.CDM.TimerAlertSeconds(entry), "WW", "W", "WW"))
           if ok then
             edge:SetPoint(start, text, opposite, -direction * idleWidth * scale, 0)
             if clip then RH.Safe(BindShowCountdown, button, clip, artwork) end
