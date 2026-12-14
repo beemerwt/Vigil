@@ -126,7 +126,7 @@ end}
 -- Load the HUD and its dependencies in manifest order and dispatch real Core events.
 local hudFiles = {
   ["Core.lua"] = true, ["HUDProfiles.lua"] = true, ["Style.lua"] = true, ["Rogue/Data.lua"] = true,
-  ["Druid/Forms.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true, ["HUDPredictions.lua"] = true,
+  ["Druid/Forms.lua"] = true, ["Druid/Shift.lua"] = true, ["HUDGCD.lua"] = true, ["HUDHealth.lua"] = true, ["HUDPredictions.lua"] = true,
   ["Warrior/Swings.lua"] = true, ["Warrior/HUD.lua"] = true, ["Mage/HUD.lua"] = true, ["Rogue/HUD.lua"] = true, ["Druid/HUD.lua"] = true,
   ["Paladin/Aura.lua"] = true, ["Paladin/Seal.lua"] = true,
 }
@@ -1348,3 +1348,59 @@ end
 
 TestPaladinCooldowns()
 print("PASS: Paladin cooldown rows load Blizzard Baseline and save edits in a class preset")
+
+local druidDefaults = LoadHUD("DRUID").defaults
+assert(druidDefaults.shiftingPower and druidDefaults.shiftingPower.enabled == true,
+  "Shifting Power counter should be enabled by default")
+assert(druidDefaults.shiftingPower.catOnly == true,
+  "Shifting Power counter should default to Cat Form only")
+print("PASS: Druid Shifting Power settings default to enabled and Cat Form only")
+
+local knownSpells, activeForm = {}, 0
+IsPlayerSpell = function(id) return knownSpells[id] == true end
+IsSpellKnown = function() return false end
+GetShapeshiftFormID = function() return activeForm end
+C_Spell.GetSpellPowerCost = function(id)
+  if id == 1322605 then return {{type = Enum.PowerType.Mana, cost = 20}} end
+  if id == 768 then return {{type = Enum.PowerType.Mana, cost = 10}} end
+end
+C_Spell.GetSpellInfo = function(id) return {spellID = id, name = "Spell", iconID = id} end
+local druid = LoadHUD("DRUID")
+Dispatch(druid, "PLAYER_LOGIN")
+druid.db.shiftingPower.catOnly = false
+Refresh(druid)
+assert(not druid.shiftingPowerLabel:IsShown(), "unknown Shifting Power should remain hidden")
+knownSpells[1322605] = true
+Dispatch(druid, "SPELLS_CHANGED")
+local sp = druid.shiftingPowerLabel
+local spGroup = druid.shiftingPowerGroup
+assert(sp and spGroup and sp:IsShown(), "learned Shifting Power should show when Cat Form restriction is off")
+assert(spGroup.point[1] == "BOTTOM" and spGroup.point[2] == druid.shiftFrame and spGroup.point[4] == 0,
+  "Shifting Power label should be centered above the form counter")
+activeForm = 1
+Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
+assert(sp:IsShown() and sp:GetText() == "2" and sp.digits[2]:GetText() == "SP 2",
+  "known Shifting Power should show its affordable cast count with the SP label in Cat Form")
+druid.db.shiftingPower.catOnly = true
+activeForm = 0
+Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
+assert(not sp:IsShown(), "Cat Form restriction should hide Shifting Power outside Cat Form")
+activeForm = 1
+Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
+assert(sp:IsShown(), "Cat Form restriction should show Shifting Power in Cat Form")
+druid.db.shift.enabled = false
+Refresh(druid)
+assert(not druid.shiftFrame:IsShown() and sp:IsShown(), "Shifting Power should remain visible when Shift count is disabled")
+druid.db.shiftingPower.catOnly = false
+activeForm = 0
+Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
+assert(sp:IsShown(), "disabling Cat Form restriction should show Shifting Power in caster form")
+druid.db.shiftingPower.enabled = false
+Refresh(druid)
+assert(not sp:IsShown(), "Shifting Power toggle should hide its counter independently")
+druid.db.shiftingPower.enabled = true
+druid.db.shift.maxCount = 1
+Refresh(druid)
+assert(sp:GetText() == "1" and sp.digits[1]:GetText() == "SP 1",
+  "Maximum shown shifts should cap and label the Shifting Power count")
+print("PASS: Druid Shifting Power talent, form, settings, count cap, and placement")

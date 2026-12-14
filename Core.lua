@@ -150,6 +150,7 @@ if RH.isDruid then
     swing = {enabled = true, height = 3, hideBlizzardRanged = true},
     gcd = {enabled = true, color = {0.35,0.9,1,1}},
     cast = {}, cooldown = {}, hints = {enabled = true}, shift = {enabled = true, maxCount = 9},
+    shiftingPower = {enabled = true, catOnly = true},
     omen = {enabled = true},
     sounds = {enabled = false, rules = {}}, ellesmere = {enabled = true}, profile = "Default",
   }
