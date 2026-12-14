@@ -3,7 +3,7 @@ if not RH.isDruid then return end
 
 local MANA = Enum.PowerType.Mana or 0
 local forms = {cat = 768, bear = 5487, moonkin = 24858, travel = 783}
-local label, powerLabel, powerPrefix, lastMaximum
+local label, powerLabel, powerPrefix, powerGroup, lastMaximum
 local bands = {}
 local function Cost(id)
   local costs = C_Spell and C_Spell.GetSpellPowerCost and RH.Safe(C_Spell.GetSpellPowerCost, id)
@@ -80,37 +80,45 @@ local function Build()
     value.digits[n] = digit
   end
   label = value
-  powerPrefix = RH.NewText(RH.hud, 12)
+  powerGroup = CreateFrame("Frame", nil, RH.hud)
+  powerGroup:SetSize(48, 18)
+  powerGroup:SetPoint("BOTTOM", frame, "TOP", 0, 3)
+  powerPrefix = RH.NewText(powerGroup, 12)
   powerPrefix:SetText("SP")
-  powerPrefix:SetPoint("LEFT", RH.hud, "RIGHT", 5, 0)
-  local other = RH.NewText(RH.hud, 13)
-  other:SetPoint("LEFT", powerPrefix, "RIGHT", 3, 0)
+  powerPrefix:SetPoint("RIGHT", powerGroup, "CENTER", -2, 0)
+  local other = RH.NewText(powerGroup, 13)
+  other:SetPoint("LEFT", powerGroup, "CENTER", 2, 0)
   other.digits = {}
   for n = 0, 20 do
-    local digit = RH.NewText(RH.hud, 13)
+    local digit = RH.NewText(powerGroup, 13)
     digit:SetText(tostring(n))
-    digit:SetPoint("LEFT", powerPrefix, "RIGHT", 3, 0)
+    digit:SetPoint("LEFT", powerGroup, "CENTER", 2, 0)
     digit:SetAlpha(0)
     other.digits[n] = digit
   end
   powerLabel = other
   RH.shiftFrame = frame
+  RH.shiftingPowerLabel = powerLabel
+  RH.shiftingPowerPrefix = powerPrefix
+  RH.shiftingPowerGroup = powerGroup
 end
 function RH.UpdateShift()
   if not RH.db or not label then return end
-  local enabled = RH.db.enabled and RH.db.shift.enabled
-  RH.shiftFrame:SetShown(enabled)
-  local powerKnown = enabled and RH.Knows(1322605)
+  local shiftEnabled = RH.db.enabled and RH.db.shift.enabled
+  RH.shiftFrame:SetShown(shiftEnabled)
+  local shiftingPower = RH.db.shiftingPower or {}
+  local powerKnown = RH.db.enabled and shiftingPower.enabled ~= false and RH.Knows(1322605)
+    and (shiftingPower.catOnly == false or RH.formKind == "cat")
   powerLabel:SetShown(powerKnown)
   powerPrefix:SetShown(powerKnown)
   for _, digit in pairs(powerLabel.digits) do digit:SetShown(powerKnown) end
-  if not enabled then return end
+  if not shiftEnabled and not powerKnown then return end
   local maximum = RH.Plain(UnitPowerMax("player", MANA))
   if type(maximum) == "number" and maximum > 0 then lastMaximum = maximum end
   local mana = UnitPower("player", MANA)
-  local spell = TargetSpell()
+  local spell = shiftEnabled and TargetSpell()
   RH.shiftFrame.texture:SetTexture(spell and RH.SpellIcon(spell) or nil)
-  ShowCount(label, spell and Cost(spell), mana)
+  if shiftEnabled then ShowCount(label, spell and Cost(spell), mana) end
   if powerKnown then ShowCount(powerLabel, Cost(1322605), mana) end
 end
 RH.On("PLAYER_LOGIN", Build)
