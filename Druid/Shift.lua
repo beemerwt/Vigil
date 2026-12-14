@@ -3,7 +3,7 @@ if not RH.isDruid then return end
 
 local MANA = Enum.PowerType.Mana or 0
 local forms = {cat = 768, bear = 5487, moonkin = 24858, travel = 783}
-local label, powerLabel, powerPrefix, powerGroup, lastMaximum
+local label, powerLabel, powerGroup, lastMaximum
 local bands = {}
 local function Cost(id)
   local costs = C_Spell and C_Spell.GetSpellPowerCost and RH.Safe(C_Spell.GetSpellPowerCost, id)
@@ -80,26 +80,24 @@ local function Build()
     value.digits[n] = digit
   end
   label = value
+
   powerGroup = CreateFrame("Frame", nil, RH.hud)
   powerGroup:SetSize(48, 18)
   powerGroup:SetPoint("BOTTOM", frame, "TOP", 0, 3)
-  powerPrefix = RH.NewText(powerGroup, 12)
-  powerPrefix:SetText("SP")
-  powerPrefix:SetPoint("RIGHT", powerGroup, "CENTER", -2, 0)
-  local other = RH.NewText(powerGroup, 13)
-  other:SetPoint("LEFT", powerGroup, "CENTER", 2, 0)
-  other.digits = {}
+
+  local text = RH.NewText(powerGroup, 13)
+  text:SetPoint("CENTER", powerGroup, "CENTER", 0, 0)
+  text.digits = {}
   for n = 0, 20 do
     local digit = RH.NewText(powerGroup, 13)
-    digit:SetText(tostring(n))
-    digit:SetPoint("LEFT", powerGroup, "CENTER", 2, 0)
+    digit:SetText("SP " .. tostring(n))
+    digit:SetPoint("CENTER", powerGroup, "CENTER", 0, 0)
     digit:SetAlpha(0)
-    other.digits[n] = digit
+    text.digits[n] = digit
   end
-  powerLabel = other
+  powerLabel = text
   RH.shiftFrame = frame
   RH.shiftingPowerLabel = powerLabel
-  RH.shiftingPowerPrefix = powerPrefix
   RH.shiftingPowerGroup = powerGroup
 end
 function RH.UpdateShift()
@@ -110,7 +108,6 @@ function RH.UpdateShift()
   local powerKnown = RH.db.enabled and shiftingPower.enabled ~= false and RH.Knows(1322605)
     and (shiftingPower.catOnly == false or RH.formKind == "cat")
   powerLabel:SetShown(powerKnown)
-  powerPrefix:SetShown(powerKnown)
   for _, digit in pairs(powerLabel.digits) do digit:SetShown(powerKnown) end
   if not shiftEnabled and not powerKnown then return end
   local maximum = RH.Plain(UnitPowerMax("player", MANA))

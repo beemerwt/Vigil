@@ -1379,7 +1379,8 @@ assert(spGroup.point[1] == "BOTTOM" and spGroup.point[2] == druid.shiftFrame and
   "Shifting Power label should be centered above the form counter")
 activeForm = 1
 Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
-assert(sp:IsShown() and sp:GetText() == "2", "known Shifting Power should show affordable casts in Cat Form")
+assert(sp:IsShown() and sp:GetText() == "2" and sp.digits[2]:GetText() == "SP 2",
+  "known Shifting Power should show its affordable cast count with the SP label in Cat Form")
 druid.db.shiftingPower.catOnly = true
 activeForm = 0
 Dispatch(druid, "UPDATE_SHAPESHIFT_FORM")
@@ -1400,5 +1401,6 @@ assert(not sp:IsShown(), "Shifting Power toggle should hide its counter independ
 druid.db.shiftingPower.enabled = true
 druid.db.shift.maxCount = 1
 Refresh(druid)
-assert(sp:GetText() == "1", "Maximum shown shifts should cap the Shifting Power count")
+assert(sp:GetText() == "1" and sp.digits[1]:GetText() == "SP 1",
+  "Maximum shown shifts should cap and label the Shifting Power count")
 print("PASS: Druid Shifting Power talent, form, settings, count cap, and placement")
